@@ -53,7 +53,7 @@
           </div>
           <div class="col-lg-4">
             <button class="btn btn-primary w-100" type="submit">
-              <i class="bi bi-shield-lock me-1"></i> Nacitat pouzivatelov
+              <i class="bi bi-shield-lock me-1"></i> Nacitat data
             </button>
           </div>
         </form>
@@ -77,7 +77,7 @@
             </thead>
             <tbody id="usersTable">
               <tr>
-                <td colspan="5" class="text-secondary">Zadaj spravcovsky token a nacitaj pouzivatelov.</td>
+                <td colspan="5" class="text-secondary">Zadaj spravcovske heslo a nacitaj pouzivatelov.</td>
               </tr>
             </tbody>
           </table>
@@ -85,20 +85,54 @@
       </div>
 
       <div class="panel p-3">
-        <h2 class="h5 fw-bold mb-3">Statistiky kreditu</h2>
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
+          <div>
+            <h2 class="h5 fw-bold mb-1">Prijaty kredit vysielajucich</h2>
+            <p class="text-secondary mb-0">Mesacny sumar prijmu po odpocitani poplatku platformy.</p>
+          </div>
+          <div class="fs-4 fw-bold text-success" id="earningsTotal">0.00 EUR</div>
+        </div>
+
+        <div class="row g-2 align-items-end mb-3">
+          <div class="col-md-3">
+            <label class="form-label" for="earningsMonth">Mesiac</label>
+            <input class="form-control" id="earningsMonth" type="month">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="broadcasterFilter">Vysielajuci</label>
+            <select class="form-select" id="broadcasterFilter">
+              <option value="">Vsetci vysielajuci</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label" for="earningsSort">Zoradenie</label>
+            <select class="form-select" id="earningsSort">
+              <option value="date-desc">Datum najnovsie</option>
+              <option value="date-asc">Datum najstarsie</option>
+              <option value="name-asc">Meno A-Z</option>
+              <option value="name-desc">Meno Z-A</option>
+            </select>
+          </div>
+          <div class="col-md-2">
+            <button class="btn btn-outline-primary w-100" id="applyEarningsBtn">
+              <i class="bi bi-arrow-repeat me-1"></i> Obnovit
+            </button>
+          </div>
+        </div>
+
         <div class="table-responsive">
           <table class="table align-middle mb-0">
             <thead>
               <tr>
-                <th>Kedy</th>
-                <th>Pouzivatel</th>
-                <th>Typ</th>
-                <th>Suma</th>
+                <th>Datum</th>
                 <th>Vysielajuci</th>
-                <th>Zostatok</th>
+                <th>Divak</th>
+                <th>Zaplatene</th>
+                <th>Prijem vysielajuceho</th>
+                <th>Poplatok</th>
               </tr>
             </thead>
-            <tbody id="transactionsTable">
+            <tbody id="earningsTable">
               <tr>
                 <td colspan="6" class="text-secondary">Zadaj heslo a nacitaj data.</td>
               </tr>
@@ -111,8 +145,14 @@
     <script>
       const tokenInput = document.querySelector("#adminToken");
       const usersTable = document.querySelector("#usersTable");
-      const transactionsTable = document.querySelector("#transactionsTable");
+      const earningsTable = document.querySelector("#earningsTable");
       const statusBox = document.querySelector("#statusBox");
+      const earningsMonth = document.querySelector("#earningsMonth");
+      const broadcasterFilter = document.querySelector("#broadcasterFilter");
+      const earningsSort = document.querySelector("#earningsSort");
+      const earningsTotal = document.querySelector("#earningsTotal");
+      let loadedUsers = [];
+      let loadedTransactions = [];
 
       function formatMoney(cents) {
         return `${((Number(cents || 0)) / 100).toFixed(2)} EUR`;
@@ -160,14 +200,13 @@
           const roleBadge = isBroadcaster
             ? '<span class="badge text-bg-primary">Vysielajuci</span>'
             : '<span class="badge text-bg-secondary">Divak</span>';
-          const creditBadge = `<span class="badge text-bg-success">${formatMoney(user.creditBalanceCents)}</span>`;
 
           return `
             <tr>
               <td>${escapeHtml(user.nickname)}</td>
               <td>${escapeHtml(user.email)}</td>
               <td>${roleBadge}</td>
-              <td>${creditBadge}</td>
+              <td><span class="badge text-bg-success">${formatMoney(user.creditBalanceCents)}</span></td>
               <td class="text-end">
                 <button class="btn btn-sm btn-outline-primary role-btn" data-id="${user.id}" data-role="${nextRole}">
                   ${buttonLabel}
@@ -185,6 +224,7 @@
                 body: JSON.stringify({ role: button.dataset.role })
               });
               await loadUsers();
+              renderBroadcasterFilter();
               setStatus("Rola pouzivatela bola ulozena.", "success");
             } catch (error) {
               setStatus(error.message, "warning");
@@ -193,49 +233,81 @@
         });
       }
 
-      async function loadUsers() {
-        const data = await adminApi("/api/admin/users");
-        renderUsers(data.users);
+      function renderBroadcasterFilter() {
+        const selected = broadcasterFilter.value;
+        const broadcasters = loadedUsers
+          .filter((user) => user.role === "broadcaster")
+          .sort((a, b) => a.nickname.localeCompare(b.nickname, "sk"));
+        broadcasterFilter.innerHTML = '<option value="">Vsetci vysielajuci</option>' + broadcasters.map((user) => (
+          `<option value="${user.id}">${escapeHtml(user.nickname)}</option>`
+        )).join("");
+        broadcasterFilter.value = selected;
       }
 
-      function renderTransactions(transactions) {
-        if (!transactions.length) {
-          transactionsTable.innerHTML = '<tr><td colspan="6" class="text-secondary">Zatial nie su zapisane ziadne kreditne pohyby.</td></tr>';
+      function renderEarnings() {
+        const month = earningsMonth.value;
+        const broadcasterId = broadcasterFilter.value;
+        let rows = loadedTransactions.filter((item) => item.type === "spend" && Number(item.broadcasterEarningCents || 0) > 0);
+        if (month) rows = rows.filter((item) => String(item.createdAt || "").startsWith(month));
+        if (broadcasterId) rows = rows.filter((item) => item.broadcasterId === broadcasterId);
+
+        const sort = earningsSort.value;
+        rows.sort((a, b) => {
+          if (sort === "date-asc") return new Date(a.createdAt) - new Date(b.createdAt);
+          if (sort === "name-asc") return String(a.broadcasterNickname || "").localeCompare(String(b.broadcasterNickname || ""), "sk");
+          if (sort === "name-desc") return String(b.broadcasterNickname || "").localeCompare(String(a.broadcasterNickname || ""), "sk");
+          return new Date(b.createdAt) - new Date(a.createdAt);
+        });
+
+        const total = rows.reduce((sum, item) => sum + Number(item.broadcasterEarningCents || 0), 0);
+        earningsTotal.textContent = formatMoney(total);
+
+        if (!rows.length) {
+          earningsTable.innerHTML = '<tr><td colspan="6" class="text-secondary">Pre vybraty filter nie je prijaty ziaden kredit.</td></tr>';
           return;
         }
 
-        transactionsTable.innerHTML = transactions.map((item) => {
-          const typeBadge = item.type === "topup"
-            ? '<span class="badge text-bg-success">Dobitie</span>'
-            : '<span class="badge text-bg-danger">Minutie</span>';
-          return `
-            <tr>
-              <td>${new Date(item.createdAt).toLocaleString("sk-SK")}</td>
-              <td>${escapeHtml(item.userNickname || "")}<br><small class="text-secondary">${escapeHtml(item.userEmail || "")}</small></td>
-              <td>${typeBadge}</td>
-              <td>${formatMoney(item.amountCents)}</td>
-              <td>${escapeHtml(item.broadcasterNickname || "-")}</td>
-              <td>${formatMoney(item.balanceAfterCents)}</td>
-            </tr>
-          `;
-        }).join("");
+        earningsTable.innerHTML = rows.map((item) => `
+          <tr>
+            <td>${new Date(item.createdAt).toLocaleString("sk-SK")}</td>
+            <td>${escapeHtml(item.broadcasterNickname || "-")}</td>
+            <td>${escapeHtml(item.userNickname || "-")}</td>
+            <td>${formatMoney(item.amountCents)}</td>
+            <td><strong>${formatMoney(item.broadcasterEarningCents)}</strong></td>
+            <td>${formatMoney(item.platformFeeCents)}</td>
+          </tr>
+        `).join("");
+      }
+
+      async function loadUsers() {
+        const data = await adminApi("/api/admin/users");
+        loadedUsers = data.users;
+        renderUsers(loadedUsers);
       }
 
       async function loadTransactions() {
         const data = await adminApi("/api/admin/transactions");
-        renderTransactions(data.transactions);
+        loadedTransactions = data.transactions;
+        renderEarnings();
       }
 
       document.querySelector("#tokenForm").addEventListener("submit", async (event) => {
         event.preventDefault();
         try {
           await loadUsers();
+          renderBroadcasterFilter();
           await loadTransactions();
           setStatus("Data nacitane.", "success");
         } catch (error) {
           setStatus(error.message, "warning");
         }
       });
+
+      document.querySelector("#applyEarningsBtn").addEventListener("click", renderEarnings);
+      earningsMonth.addEventListener("change", renderEarnings);
+      broadcasterFilter.addEventListener("change", renderEarnings);
+      earningsSort.addEventListener("change", renderEarnings);
+      earningsMonth.value = new Date().toISOString().slice(0, 7);
     </script>
   </body>
 </html>

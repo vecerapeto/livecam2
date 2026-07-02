@@ -50,7 +50,16 @@ const io = new SocketIOServer(server, {
 const sessions = new Map();
 const roomStates = new Map();
 const broadcasterPresence = new Set();
+const viewerConnections = new Map();
 const processedStripeSessions = new Set();
+
+const defaultPricingOptions = [
+  { minutes: 5, priceCents: 500 },
+  { minutes: 15, priceCents: 1000 },
+  { minutes: 30, priceCents: 2000 },
+  { minutes: 45, priceCents: 3000 },
+  { minutes: 60, priceCents: 4000 }
+];
 
 function ensureDataFile() {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -95,6 +104,11 @@ function canBroadcast(user) {
   return user?.role === 'broadcaster';
 }
 
+function isCreditBypassAdmin(user) {
+  return normalizeEmail(user?.email) === 'vecerapeto@gmail.com'
+    || (Boolean(user?.isAdmin) && Boolean(user?.canAccessPaidRoomsWithoutCredit));
+}
+
 function roomNameFor(broadcasterId) {
   return `${config.livekitRoomPrefix}-${broadcasterId}`;
 }
@@ -105,6 +119,8 @@ function getRoomState(broadcasterId) {
       broadcasterId,
       mode: 'free',
       countdownMinutes: 5,
+      pricingOptions: defaultPricingOptions,
+      purchaseCount: 0,
       paidStartedAt: null,
       paidEndsAt: null,
       updatedAt: new Date().toISOString()
@@ -118,19 +134,49 @@ function remainingMsFor(room) {
   return Math.max(0, new Date(room.paidEndsAt).getTime() - Date.now());
 }
 
+function normalizePricingOptions(value) {
+  const options = Array.isArray(value) ? value : defaultPricingOptions;
+  const normalized = options
+    .map((item) => ({
+      minutes: Math.max(minCountdownMinutes, Math.min(maxCountdownMinutes, Math.round(Number(item?.minutes || 0)))),
+      priceCents: Math.max(100, Math.min(50000, Math.round(Number(item?.priceCents ?? Number(item?.priceEuros || 0) * 100))))
+    }))
+    .filter((item) => Number.isFinite(item.minutes) && Number.isFinite(item.priceCents))
+    .sort((a, b) => a.minutes - b.minutes);
+
+  const unique = [];
+  for (const item of normalized) {
+    const existing = unique.find((entry) => entry.minutes === item.minutes);
+    if (existing) {
+      existing.priceCents = item.priceCents;
+    } else if (unique.length < 5) {
+      unique.push(item);
+    }
+  }
+  return unique.length ? unique : defaultPricingOptions;
+}
+
 function priceCentsFor(room) {
   const remainingMs = remainingMsFor(room);
   if (remainingMs < minJoinMs) return null;
-  return Math.min(5, Math.floor(remainingMs / 60000)) * 100;
+  const remainingMinutes = Math.ceil(remainingMs / 60000);
+  const options = normalizePricingOptions(room.pricingOptions);
+  const matched = options
+    .slice()
+    .reverse()
+    .find((item) => remainingMinutes >= item.minutes);
+  return matched?.priceCents || options[0].priceCents;
 }
 
 function serializeRoom(room) {
   const remainingMs = remainingMsFor(room);
+  const priceCents = priceCentsFor(room);
   return {
     ...room,
+    pricingOptions: normalizePricingOptions(room.pricingOptions),
     remainingMs,
-    priceCents: priceCentsFor(room),
-    canBuyAccess: room.mode === 'paid' && remainingMs >= minJoinMs
+    priceCents,
+    canBuyAccess: room.mode === 'paid' && remainingMs >= minJoinMs && Boolean(priceCents)
   };
 }
 
@@ -142,10 +188,19 @@ function publicUser(user) {
     nickname: user.nickname,
     name: user.nickname,
     role: user.role,
+    isAdmin: isCreditBypassAdmin(user),
+    canAccessPaidRoomsWithoutCredit: isCreditBypassAdmin(user),
     previewImage: user.previewImage || null,
     creditBalanceCents: Number(user.creditBalanceCents || 0),
     createdAt: user.createdAt
   };
+}
+
+function emitUserUpdate(userId) {
+  const user = findUserById(userId);
+  if (user) {
+    io.to(`user:${user.id}`).emit('user:update', publicUser(user));
+  }
 }
 
 function publicBroadcaster(user) {
@@ -155,6 +210,7 @@ function publicBroadcaster(user) {
     nickname: user.nickname,
     previewImage: user.previewImage || null,
     online: broadcasterPresence.has(user.id),
+    viewerCount: viewerConnections.get(user.id)?.size || 0,
     room: serializeRoom(room)
   };
 }
@@ -239,6 +295,7 @@ function requireAdminToken(req, res, next) {
 function hasPaidAccess(user, broadcasterId) {
   if (!user) return false;
   if (canBroadcast(user) && user.id === broadcasterId) return true;
+  if (isCreditBypassAdmin(user)) return true;
   const room = getRoomState(broadcasterId);
   return Boolean(
     room.paidStartedAt &&
@@ -276,6 +333,7 @@ function addCredit(userId, amountCents) {
     amountCents: Number(amountCents || 0),
     balanceAfterCents: user.creditBalanceCents
   });
+  emitUserUpdate(user.id);
   return true;
 }
 
@@ -299,6 +357,7 @@ function chargeCreditForRoom(userId, broadcasterId) {
 
   const room = getRoomState(broadcasterId);
   if (canBroadcast(user) && user.id === broadcasterId) return user;
+  if (isCreditBypassAdmin(user)) return user;
   if (room.mode === 'free') return user;
   if (!room.paidStartedAt || !room.paidEndsAt) {
     const error = new Error('Plateny odpocet este nebol spusteny. Pockaj, kym ho vysielajuci spusti.');
@@ -326,6 +385,13 @@ function chargeCreditForRoom(userId, broadcasterId) {
   user.creditBalanceCents = balance - priceCents;
   user.paidRooms = user.paidRooms || {};
   user.paidRooms[broadcasterId] = room.paidStartedAt;
+  room.purchaseCount = Number(room.purchaseCount || 0) + 1;
+  const purchaseOrder = room.purchaseCount;
+  const broadcasterEarningCents = purchaseOrder === 1
+    ? Math.max(0, priceCents - 100)
+    : Math.round(priceCents * 0.5);
+  const platformFeeCents = priceCents - broadcasterEarningCents;
+  broadcaster.creditBalanceCents = Number(broadcaster.creditBalanceCents || 0) + broadcasterEarningCents;
   writeUsers(users);
   appendTransaction({
     type: 'spend',
@@ -335,11 +401,18 @@ function chargeCreditForRoom(userId, broadcasterId) {
     broadcasterId: broadcaster.id,
     broadcasterNickname: broadcaster.nickname,
     amountCents: priceCents,
+    broadcasterEarningCents,
+    platformFeeCents,
+    purchaseOrder,
+    broadcasterBalanceAfterCents: broadcaster.creditBalanceCents,
     balanceAfterCents: user.creditBalanceCents,
     paidStartedAt: room.paidStartedAt,
     paidEndsAt: room.paidEndsAt,
     remainingMsAtPurchase: remainingMsFor(room)
   });
+  emitUserUpdate(user.id);
+  emitUserUpdate(broadcaster.id);
+  emitBroadcasters();
   return user;
 }
 
@@ -487,6 +560,8 @@ app.post('/api/room/mode', requireAuth, (req, res) => {
   room.updatedAt = new Date().toISOString();
   room.paidStartedAt = null;
   room.paidEndsAt = null;
+  room.purchaseCount = 0;
+  room.pricingOptions = normalizePricingOptions(req.body?.pricingOptions || room.pricingOptions);
   if (mode === 'paid') {
     const requestedMinutes = Number(req.body?.countdownMinutes || room.countdownMinutes || 5);
     room.countdownMinutes = Math.max(minCountdownMinutes, Math.min(maxCountdownMinutes, Math.round(requestedMinutes)));
@@ -510,6 +585,8 @@ app.post('/api/room/countdown/start', requireAuth, (req, res) => {
   const requestedMinutes = Number(req.body?.countdownMinutes || room.countdownMinutes || 5);
   const countdownMinutes = Math.max(minCountdownMinutes, Math.min(maxCountdownMinutes, Math.round(requestedMinutes)));
   room.countdownMinutes = countdownMinutes;
+  room.pricingOptions = normalizePricingOptions(req.body?.pricingOptions || room.pricingOptions);
+  room.purchaseCount = 0;
   room.paidStartedAt = new Date().toISOString();
   room.paidEndsAt = new Date(Date.now() + countdownMinutes * 60 * 1000).toISOString();
   room.updatedAt = room.paidStartedAt;
@@ -671,9 +748,16 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   const roomName = roomNameFor(socket.broadcasterId);
   socket.join(roomName);
+  socket.join(`user:${socket.user.id}`);
 
   if (canBroadcast(socket.user) && socket.user.id === socket.broadcasterId) {
     broadcasterPresence.add(socket.broadcasterId);
+    emitBroadcasters();
+  } else {
+    if (!viewerConnections.has(socket.broadcasterId)) {
+      viewerConnections.set(socket.broadcasterId, new Set());
+    }
+    viewerConnections.get(socket.broadcasterId).add(socket.id);
     emitBroadcasters();
   }
 
@@ -709,6 +793,13 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     if (canBroadcast(socket.user) && socket.user.id === socket.broadcasterId) {
       broadcasterPresence.delete(socket.broadcasterId);
+      emitBroadcasters();
+    } else {
+      const viewers = viewerConnections.get(socket.broadcasterId);
+      if (viewers) {
+        viewers.delete(socket.id);
+        if (!viewers.size) viewerConnections.delete(socket.broadcasterId);
+      }
       emitBroadcasters();
     }
   });

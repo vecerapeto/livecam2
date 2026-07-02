@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="sk">
-  <head>
+
+<head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>LiveCam Hub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <style>
-      :root {
+        :root {
         --ink: #17202a;
         --line: #dce2ea;
         --brand: #0b7fab;
@@ -141,6 +142,31 @@
         z-index: 2;
       }
 
+      .layout-expanded {
+        position: fixed;
+        inset: 0;
+        z-index: 1080;
+        background: #f8fafc;
+        padding: 1rem;
+        overflow: auto;
+      }
+
+      .layout-expanded .video-stage,
+      .layout-expanded .chat-window {
+        height: calc(100vh - 8rem);
+        aspect-ratio: auto;
+      }
+
+      .video-expanded .chat-column,
+      .chat-expanded .video-column {
+        display: none;
+      }
+
+      .video-expanded .video-column,
+      .chat-expanded .chat-column {
+        width: 100%;
+      }
+
       .control-btn {
         min-height: 42px;
         border-radius: 8px;
@@ -190,209 +216,260 @@
         background: var(--brand);
         border-color: var(--brand);
       }
+
+      .site-footer {
+        border-top: 1px solid var(--line);
+        background: #ffffff;
+        padding: 1.5rem 0;
+      }
+
+      .site-footer__brand {
+        margin: 0;
+        font-weight: 800;
+        text-transform: lowercase;
+      }
+
+      .site-footer__links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .6rem 1rem;
+        margin: .75rem 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .site-footer__links a {
+        color: #516070;
+        font-size: .9rem;
+        text-decoration: none;
+      }
+
+      .site-footer__links a:hover,
+      .site-footer__links a:focus {
+        color: var(--brand);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
     </style>
-  </head>
-  <body>
+</head>
+
+<body>
     <nav class="navbar navbar-expand-lg bg-white bg-opacity-75 sticky-top">
-      <div class="container">
-        <a class="navbar-brand d-flex align-items-center gap-2 fw-bold" href="/">
-          <span class="brand-mark"><i class="bi bi-camera-video-fill"></i></span>
-          LiveCam Hub
-        </a>
-        <div class="d-flex align-items-center gap-2">
-          <span class="badge text-bg-success d-none" id="creditBadge">Kredit: 0 EUR</span>
-          <span class="badge text-bg-light border" id="userBadge">Neprihlaseny</span>
-          <button class="btn btn-outline-danger d-none" id="logoutBtn">
-            <i class="bi bi-box-arrow-right"></i>
-          </button>
+        <div class="container">
+            <a class="navbar-brand d-flex align-items-center gap-2 fw-bold" href="/">
+                <span class="brand-mark"><i class="bi bi-camera-video-fill"></i></span>
+                LiveCam Hub
+            </a>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge text-bg-success d-none" id="creditBadge">Kredit: 0 EUR</span>
+                <span class="badge text-bg-light border" id="userBadge">Neprihlaseny</span>
+                <button class="btn btn-outline-danger d-none" id="logoutBtn">
+                    <i class="bi bi-box-arrow-right"></i>
+                </button>
+            </div>
         </div>
-      </div>
     </nav>
-
     <main class="section-band">
-      <div class="container">
-        <section class="mb-4">
-          <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
-            <div>
-              <h1 class="h3 fw-bold mb-1">Vyber si kameru</h1>
-              <p class="text-secondary mb-0">Online vysielajuci su zoradeni ako prvi. Kliknutim na nahlad otvoris ich miestnost.</p>
+        <div class="container">
+            <section class="mb-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
+                    <div>
+                        <h1 class="h3 fw-bold mb-1">Vyber si kameru</h1>
+                        <p class="text-secondary mb-0">Online vysielajuci su zoradeni ako prvi. Kliknutim na nahlad otvoris ich miestnost.</p>
+                    </div>
+                </div>
+                <div class="row g-3" id="broadcasterGrid"></div>
+            </section>
+            <div class="row g-4 align-items-start" id="streamLayout">
+                <div class="col-lg-8 video-column">
+                    <div class="panel p-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+                            <div>
+                                <h2 class="h4 fw-bold mb-1" id="roomTitle">Video miestnost</h2>
+                                <p class="text-secondary mb-0" id="roomStatus">Vyber online kameru alebo sa prihlas.</p>
+                            </div>
+                            <span class="badge text-bg-success d-none" id="paidBadge">Pristup odomknuty</span>
+                        </div>
+                        <div class="video-stage mb-3" id="videoStage">
+                            <div class="video-empty" id="videoEmpty">
+                                <div>
+                                    <i class="bi bi-camera-video fs-1 d-block mb-2"></i>
+                                    <strong>Vyber kameru zo zoznamu.</strong>
+                                </div>
+                            </div>
+                            <div class="video-controls">
+                                <span class="status-pill" id="liveBadge"><span class="offline-dot"></span> OFFLINE</span>
+                                <div class="d-flex gap-2">
+                                    <button class="btn btn-light control-btn d-none" id="cameraToggle">
+                                        <i class="bi bi-camera-video-fill me-1"></i> Kamera
+                                    </button>
+                                    <button class="btn btn-light control-btn d-none" id="micToggle">
+                                        <i class="bi bi-mic-fill me-1"></i> Mikrofon
+                                    </button>
+                                    <button class="btn btn-light control-btn" id="videoExpandBtn" title="Zvacsi video">
+                                        <i class="bi bi-arrows-fullscreen"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="pay-box p-3 mb-3 d-none" id="payBox">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                                <div>
+                                    <div class="fw-bold">Plateny vstup do miestnosti</div>
+                                    <small class="text-secondary" id="payDescription">Cena zavisi od zostavajuceho casu.</small>
+                                </div>
+                                <div class="fs-3 fw-bold" id="currentPrice">5 EUR</div>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-primary btn-lg" id="payBtn">
+                                <i class="bi bi-credit-card me-1"></i> Dobit kredit
+                            </button>
+                            <button class="btn btn-outline-primary btn-lg" id="joinBtn">
+                                <i class="bi bi-box-arrow-in-right me-1"></i> <span id="joinBtnText">Vstupit do miestnosti</span>
+                            </button>
+                            <button class="btn btn-outline-danger btn-lg d-none" id="paidModeBtn">
+                                <i class="bi bi-lock-fill me-1"></i> Prepnut na platenu miestnost
+                            </button>
+                            <button class="btn btn-outline-success btn-lg d-none" id="freeModeBtn">
+                                <i class="bi bi-unlock-fill me-1"></i> Prepnut na bezplatnu miestnost
+                            </button>
+                        </div>
+                        <div class="pay-box p-3 mt-3 d-none" id="countdownSetup">
+                            <div class="row g-3 align-items-end">
+                                <div class="col-md-4">
+                                    <label class="form-label" for="countdownMinutes">Dlzka odpocitu v minutach</label>
+                                    <input class="form-control" id="countdownMinutes" type="number" min="1" max="60" step="1" value="5">
+                                </div>
+                                <div class="col-md-8">
+                                    <label class="form-label">Cas a kredit za vysielanie</label>
+                                    <div class="row g-2" id="pricingOptions"></div>
+                                </div>
+                                <div class="col-12">
+                                    <button class="btn btn-danger w-100" id="startCountdownBtn">
+                                        <i class="bi bi-play-fill me-1"></i> Spustit odpocet
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-3 d-none" id="countdownWrap">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <strong>Zostavajuci plateny cas</strong>
+                                <span class="fw-bold" id="countdownText">05:00</span>
+                            </div>
+                            <div class="progress" role="progressbar" aria-label="Zostavajuci cas">
+                                <div class="progress-bar bg-danger" id="countdownBar" style="width: 100%"></div>
+                            </div>
+                        </div>
+                        <div class="alert alert-info mt-3 mb-0" id="infoBox">
+                            Vysielajuci si po prihlaseni moze nahrat vlastny nahladovy obrazok.
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4 chat-column">
+                    <div class="panel p-3 auth-panel mb-4" id="authPanel">
+                        <ul class="nav nav-tabs mb-3" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#loginPane" type="button">Prihlasenie</button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#registerPane" type="button">Registracia</button>
+                            </li>
+                        </ul>
+                        <div class="tab-content">
+                            <div class="tab-pane fade show active" id="loginPane">
+                                <form id="loginForm">
+                                    <label class="form-label" for="loginEmail">E-mail</label>
+                                    <input class="form-control mb-3" id="loginEmail" type="email" autocomplete="email" required>
+                                    <label class="form-label" for="loginPassword">Heslo</label>
+                                    <input class="form-control mb-3" id="loginPassword" type="password" autocomplete="current-password" required>
+                                    <button class="btn btn-primary w-100" type="submit">
+                                        <i class="bi bi-box-arrow-in-right me-1"></i> Prihlasit sa
+                                    </button>
+                                </form>
+                            </div>
+                            <div class="tab-pane fade" id="registerPane">
+                                <form id="registerForm">
+                                    <label class="form-label" for="registerNickname">Prezyvka</label>
+                                    <input class="form-control mb-3" id="registerNickname" autocomplete="nickname" required>
+                                    <label class="form-label" for="registerEmail">E-mail</label>
+                                    <input class="form-control mb-3" id="registerEmail" type="email" autocomplete="email" required>
+                                    <label class="form-label" for="registerPassword">Heslo</label>
+                                    <input class="form-control mb-3" id="registerPassword" type="password" autocomplete="new-password" minlength="8" required>
+                                    <label class="form-label" for="registerPasswordConfirm">Zopakuj heslo</label>
+                                    <input class="form-control mb-3" id="registerPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required>
+                                    <button class="btn btn-primary w-100" type="submit">
+                                        <i class="bi bi-person-plus me-1"></i> Vytvorit ucet
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel p-3 mb-4 d-none" id="broadcasterTools">
+                        <h3 class="h5 fw-bold mb-3">Nahlad kamery</h3>
+                        <label class="form-label" for="previewUpload">Nahraj obrazok pre svoju kartu</label>
+                        <input class="form-control mb-3" id="previewUpload" type="file" accept="image/png,image/jpeg,image/webp">
+                        <button class="btn btn-outline-primary w-100" id="savePreviewBtn">
+                            <i class="bi bi-image me-1"></i> Ulozit nahlad
+                        </button>
+                    </div>
+                    <div class="panel p-3 mb-4 d-none" id="creditPanel">
+                        <h3 class="h5 fw-bold mb-3">Kredit</h3>
+                        <label class="form-label" for="topupAmount">Suma dobitia v EUR</label>
+                        <div class="input-group">
+                            <input class="form-control" id="topupAmount" type="number" min="1" max="500" step="1" value="10">
+                            <button class="btn btn-primary" id="topupBtn">
+                                <i class="bi bi-credit-card me-1"></i> Dobit
+                            </button>
+                        </div>
+                    </div>
+                    <div class="panel p-3">
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                            <h3 class="h5 fw-bold mb-0">Chat miestnosti</h3>
+                            <button class="btn btn-outline-secondary control-btn" id="chatExpandBtn" title="Zvacsi chat">
+                                <i class="bi bi-layout-sidebar-inset"></i>
+                            </button>
+                        </div>
+                        <div class="chat-window mb-3" id="chatMessages">
+                            <div class="message"><strong>System:</strong> Chat sa pripoji po vstupe do miestnosti.</div>
+                        </div>
+                        <form class="d-flex gap-2" id="chatForm">
+                            <input class="form-control" id="chatInput" placeholder="Napis spravu" autocomplete="off" disabled>
+                            <button class="btn btn-primary control-btn" title="Odoslat" disabled id="chatSendBtn">
+                                <i class="bi bi-send-fill"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
             </div>
-          </div>
-          <div class="row g-3" id="broadcasterGrid"></div>
-        </section>
-
-        <div class="row g-4 align-items-start">
-          <div class="col-lg-8">
-            <div class="panel p-3">
-              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
-                <div>
-                  <h2 class="h4 fw-bold mb-1" id="roomTitle">Video miestnost</h2>
-                  <p class="text-secondary mb-0" id="roomStatus">Vyber online kameru alebo sa prihlas.</p>
-                </div>
-                <span class="badge text-bg-success d-none" id="paidBadge">Pristup odomknuty</span>
-              </div>
-
-              <div class="video-stage mb-3" id="videoStage">
-                <div class="video-empty" id="videoEmpty">
-                  <div>
-                    <i class="bi bi-camera-video fs-1 d-block mb-2"></i>
-                    <strong>Vyber kameru zo zoznamu.</strong>
-                  </div>
-                </div>
-                <div class="video-controls">
-                  <span class="status-pill" id="liveBadge"><span class="offline-dot"></span> OFFLINE</span>
-                  <div class="d-flex gap-2">
-                    <button class="btn btn-light control-btn d-none" id="cameraToggle">
-                      <i class="bi bi-camera-video-fill me-1"></i> Kamera
-                    </button>
-                    <button class="btn btn-light control-btn d-none" id="micToggle">
-                      <i class="bi bi-mic-fill me-1"></i> Mikrofon
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="pay-box p-3 mb-3 d-none" id="payBox">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
-                  <div>
-                    <div class="fw-bold">Plateny vstup do miestnosti</div>
-                    <small class="text-secondary" id="payDescription">Cena zavisi od zostavajuceho casu.</small>
-                  </div>
-                  <div class="fs-3 fw-bold" id="currentPrice">5 EUR</div>
-                </div>
-              </div>
-
-              <div class="d-flex flex-wrap gap-2">
-                <button class="btn btn-primary btn-lg" id="payBtn">
-                  <i class="bi bi-credit-card me-1"></i> Dobit kredit
-                </button>
-                <button class="btn btn-outline-primary btn-lg" id="joinBtn">
-                  <i class="bi bi-box-arrow-in-right me-1"></i> <span id="joinBtnText">Vstupit do miestnosti</span>
-                </button>
-                <button class="btn btn-outline-danger btn-lg d-none" id="paidModeBtn">
-                  <i class="bi bi-lock-fill me-1"></i> Prepnut na platenu miestnost
-                </button>
-                <button class="btn btn-outline-success btn-lg d-none" id="freeModeBtn">
-                  <i class="bi bi-unlock-fill me-1"></i> Prepnut na bezplatnu miestnost
-                </button>
-              </div>
-
-              <div class="pay-box p-3 mt-3 d-none" id="countdownSetup">
-                <div class="row g-2 align-items-end">
-                  <div class="col-sm-5">
-                    <label class="form-label" for="countdownMinutes">Dlzka odpocitu v minutach</label>
-                    <input class="form-control" id="countdownMinutes" type="number" min="1" max="60" step="1" value="5">
-                  </div>
-                  <div class="col-sm-7">
-                    <button class="btn btn-danger w-100" id="startCountdownBtn">
-                      <i class="bi bi-play-fill me-1"></i> Spustit odpocet
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="mt-3 d-none" id="countdownWrap">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <strong>Zostavajuci plateny cas</strong>
-                  <span class="fw-bold" id="countdownText">05:00</span>
-                </div>
-                <div class="progress" role="progressbar" aria-label="Zostavajuci cas">
-                  <div class="progress-bar bg-danger" id="countdownBar" style="width: 100%"></div>
-                </div>
-              </div>
-
-              <div class="alert alert-info mt-3 mb-0" id="infoBox">
-                Vysielajuci si po prihlaseni moze nahrat vlastny nahladovy obrazok.
-              </div>
-            </div>
-          </div>
-
-          <div class="col-lg-4">
-            <div class="panel p-3 auth-panel mb-4" id="authPanel">
-              <ul class="nav nav-tabs mb-3" role="tablist">
-                <li class="nav-item" role="presentation">
-                  <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#loginPane" type="button">Prihlasenie</button>
-                </li>
-                <li class="nav-item" role="presentation">
-                  <button class="nav-link" data-bs-toggle="tab" data-bs-target="#registerPane" type="button">Registracia</button>
-                </li>
-              </ul>
-
-              <div class="tab-content">
-                <div class="tab-pane fade show active" id="loginPane">
-                  <form id="loginForm">
-                    <label class="form-label" for="loginEmail">E-mail</label>
-                    <input class="form-control mb-3" id="loginEmail" type="email" autocomplete="email" required>
-                    <label class="form-label" for="loginPassword">Heslo</label>
-                    <input class="form-control mb-3" id="loginPassword" type="password" autocomplete="current-password" required>
-                    <button class="btn btn-primary w-100" type="submit">
-                      <i class="bi bi-box-arrow-in-right me-1"></i> Prihlasit sa
-                    </button>
-                  </form>
-                </div>
-
-                <div class="tab-pane fade" id="registerPane">
-                  <form id="registerForm">
-                    <label class="form-label" for="registerNickname">Prezyvka</label>
-                    <input class="form-control mb-3" id="registerNickname" autocomplete="nickname" required>
-                    <label class="form-label" for="registerEmail">E-mail</label>
-                    <input class="form-control mb-3" id="registerEmail" type="email" autocomplete="email" required>
-                    <label class="form-label" for="registerPassword">Heslo</label>
-                    <input class="form-control mb-3" id="registerPassword" type="password" autocomplete="new-password" minlength="8" required>
-                    <label class="form-label" for="registerPasswordConfirm">Zopakuj heslo</label>
-                    <input class="form-control mb-3" id="registerPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required>
-                    <button class="btn btn-primary w-100" type="submit">
-                      <i class="bi bi-person-plus me-1"></i> Vytvorit ucet
-                    </button>
-                  </form>
-                </div>
-              </div>
-            </div>
-
-            <div class="panel p-3 mb-4 d-none" id="broadcasterTools">
-              <h3 class="h5 fw-bold mb-3">Nahlad kamery</h3>
-              <label class="form-label" for="previewUpload">Nahraj obrazok pre svoju kartu</label>
-              <input class="form-control mb-3" id="previewUpload" type="file" accept="image/png,image/jpeg,image/webp">
-              <button class="btn btn-outline-primary w-100" id="savePreviewBtn">
-                <i class="bi bi-image me-1"></i> Ulozit nahlad
-              </button>
-            </div>
-
-            <div class="panel p-3 mb-4 d-none" id="creditPanel">
-              <h3 class="h5 fw-bold mb-3">Kredit</h3>
-              <label class="form-label" for="topupAmount">Suma dobitia v EUR</label>
-              <div class="input-group">
-                <input class="form-control" id="topupAmount" type="number" min="1" max="500" step="1" value="10">
-                <button class="btn btn-primary" id="topupBtn">
-                  <i class="bi bi-credit-card me-1"></i> Dobit
-                </button>
-              </div>
-            </div>
-
-            <div class="panel p-3">
-              <h3 class="h5 fw-bold mb-3">Chat miestnosti</h3>
-              <div class="chat-window mb-3" id="chatMessages">
-                <div class="message"><strong>System:</strong> Chat sa pripoji po vstupe do miestnosti.</div>
-              </div>
-              <form class="d-flex gap-2" id="chatForm">
-                <input class="form-control" id="chatInput" placeholder="Napis spravu" autocomplete="off" disabled>
-                <button class="btn btn-primary control-btn" title="Odoslat" disabled id="chatSendBtn">
-                  <i class="bi bi-send-fill"></i>
-                </button>
-              </form>
-            </div>
-          </div>
         </div>
-      </div>
     </main>
-
+    <footer class="site-footer">
+        <div class="container">
+            <p class="site-footer__brand">livecam hub</p>
+            <ul class="site-footer__links" aria-label="Pravne dokumenty">
+                <li><a href="/legal/Cookies%20Policy.pdf">Cookies Policy</a></li>
+                <li><a href="/legal/Copyright%20Policy.pdf">Copyright Policy</a></li>
+                <li><a href="/legal/Formul%C3%A1r%20na%20odst%C3%BApenie%20od%20zmluvy.pdf">Formular na odstupenie od zmluvy</a></li>
+                <li><a href="/legal/GDPR%20%E2%80%93%20%C4%8Das%C5%A5%202.pdf">GDPR - cast 2</a></li>
+                <li><a href="/legal/Obchodn%C3%A9%20podmienky.pdf">Obchodne podmienky</a></li>
+                <li><a href="/legal/Obchodn%C3%A9%20podmienky-1.pdf">Obchodne podmienky - 1</a></li>
+                <li><a href="/legal/Pou%C4%8Denie%20o%20pr%C3%A1ve%20spotrebite%C4%BEa%20na%20odst%C3%BApenie%20od%20zmluvy.pdf">Poucenie o odstupeni od zmluvy</a></li>
+                <li><a href="/legal/Pravidl%C3%A1%20komunity.pdf">Pravidla komunity</a></li>
+                <li><a href="/legal/Pravidl%C3%A1%20pre%20tvorcov%20obsahu.pdf">Pravidla pre tvorcov obsahu</a></li>
+                <li><a href="/legal/Pravidl%C3%A1%20pre%20tvorcov%20obsahu-1.pdf">Pravidla pre tvorcov obsahu - 1</a></li>
+                <li><a href="/legal/Reklama%C4%8Dn%C3%BD%20poriadok.pdf">Reklamacny poriadok</a></li>
+                <li><a href="/legal/Z%C3%A1sady%20ochrany%20osobn%C3%BDch%20%C3%BAdajov%20(GDPR).pdf">Zasady ochrany osobnych udajov (GDPR)</a></li>
+            </ul>
+        </div>
+    </footer>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
     <script src="/socket.io/socket.io.js"></script>
     <script>
-      const fallbackPreview = "https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=900&q=82";
+    const fallbackPreview = "https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=900&q=82";
 
-      const state = {
+    const state = {
         user: null,
         broadcasters: [],
         selectedBroadcaster: null,
@@ -403,10 +480,11 @@
         paid: false,
         entryInProgress: false,
         promptedPaidRoomKey: null,
-        autoJoinRoomId: null
-      };
+        autoJoinRoomId: null,
+        expandedView: null
+    };
 
-      const els = {
+    const els = {
         broadcasterGrid: document.querySelector("#broadcasterGrid"),
         userBadge: document.querySelector("#userBadge"),
         creditBadge: document.querySelector("#creditBadge"),
@@ -423,6 +501,7 @@
         freeModeBtn: document.querySelector("#freeModeBtn"),
         countdownSetup: document.querySelector("#countdownSetup"),
         countdownMinutes: document.querySelector("#countdownMinutes"),
+        pricingOptions: document.querySelector("#pricingOptions"),
         startCountdownBtn: document.querySelector("#startCountdownBtn"),
         logoutBtn: document.querySelector("#logoutBtn"),
         authPanel: document.querySelector("#authPanel"),
@@ -435,6 +514,9 @@
         cameraToggle: document.querySelector("#cameraToggle"),
         micToggle: document.querySelector("#micToggle"),
         liveBadge: document.querySelector("#liveBadge"),
+        videoExpandBtn: document.querySelector("#videoExpandBtn"),
+        chatExpandBtn: document.querySelector("#chatExpandBtn"),
+        streamLayout: document.querySelector("#streamLayout"),
         videoStage: document.querySelector("#videoStage"),
         videoEmpty: document.querySelector("#videoEmpty"),
         countdownWrap: document.querySelector("#countdownWrap"),
@@ -444,73 +526,131 @@
         chatSendBtn: document.querySelector("#chatSendBtn"),
         chatMessages: document.querySelector("#chatMessages"),
         infoBox: document.querySelector("#infoBox")
-      };
+    };
 
-      function isBroadcaster() {
-        return state.user?.role === "broadcaster";
-      }
+    function isBroadcaster() {
+        return state.user ?.role === "broadcaster";
+    }
 
-      function isOwnRoom() {
-        return isBroadcaster() && state.selectedBroadcaster?.id === state.user.id;
-      }
+    function isAdmin() {
+        return Boolean(state.user ?.isAdmin || state.user ?.canAccessPaidRoomsWithoutCredit);
+    }
 
-      function selectedRoom() {
-        return state.selectedBroadcaster?.room || null;
-      }
+    function isOwnRoom() {
+        return isBroadcaster() && state.selectedBroadcaster ?.id === state.user.id;
+    }
 
-      function hasRoomAccess() {
+    function selectedRoom() {
+        return state.selectedBroadcaster ?.room || null;
+    }
+
+    function hasRoomAccess() {
         const room = selectedRoom();
         if (!room) return false;
-        return room.mode === "free" || (state.paid && room.remainingMs > 0) || isOwnRoom();
-      }
+        return room.mode === "free" || isAdmin() || (state.paid && room.remainingMs > 0) || isOwnRoom();
+    }
 
-      function paidRoomKey() {
+    function paidRoomKey() {
         const room = selectedRoom();
         if (!state.selectedBroadcaster || !room) return null;
         return `${state.selectedBroadcaster.id}:${room.paidStartedAt || "waiting"}`;
-      }
+    }
 
-      function formatPrice(cents) {
+    function formatPrice(cents) {
         return `${Math.round((cents || 0) / 100)} EUR`;
-      }
+    }
 
-      function formatTime(ms) {
+    function formatTime(ms) {
         const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
         const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
         const seconds = String(totalSeconds % 60).padStart(2, "0");
         return `${minutes}:${seconds}`;
-      }
+    }
 
-      function setInfo(message, type = "info") {
+    function defaultPricingOptions() {
+        return [
+            { minutes: 5, priceCents: 500 },
+            { minutes: 15, priceCents: 1000 },
+            { minutes: 30, priceCents: 2000 },
+            { minutes: 45, priceCents: 3000 },
+            { minutes: 60, priceCents: 4000 }
+        ];
+    }
+
+    function renderPricingOptions(options = selectedRoom() ?.pricingOptions || defaultPricingOptions()) {
+        els.pricingOptions.innerHTML = options.slice(0, 5).map((option, index) => `
+          <div class="col-sm-12 pricing-option-row">
+            <div class="row g-2 align-items-end">
+              <div class="col-sm-6">
+                <label class="form-label small mb-1" for="priceTierMinutes${index}">Cas ${index + 1} v minutach</label>
+                <input class="form-control price-tier-minutes" id="priceTierMinutes${index}" type="number" min="1" max="60" step="1" value="${Number(option.minutes || 5)}">
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label small mb-1" for="priceTierEuros${index}">Kredit ${index + 1} v EUR</label>
+                <div class="input-group">
+                  <input class="form-control price-tier-euros" id="priceTierEuros${index}" type="number" min="1" max="500" step="1" value="${Math.round(Number(option.priceCents || 100) / 100)}">
+                  <span class="input-group-text">EUR</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `).join("");
+    }
+
+    function collectPricingOptions() {
+        return Array.from(els.pricingOptions.querySelectorAll(".pricing-option-row")).map((row) => ({
+            minutes: Number(row.querySelector(".price-tier-minutes").value || 0),
+            priceCents: Math.round(Number(row.querySelector(".price-tier-euros").value || 0) * 100)
+        })).filter((option) => option.minutes > 0 && option.priceCents >= 100).slice(0, 5);
+    }
+
+    function priceForRemaining(room) {
+        if (!room ?.pricingOptions ?.length || room.remainingMs < 120000) return null;
+        const remainingMinutes = Math.ceil(room.remainingMs / 60000);
+        const options = room.pricingOptions.slice().sort((a, b) => Number(a.minutes) - Number(b.minutes));
+        const matched = options.slice().reverse().find((option) => remainingMinutes >= Number(option.minutes));
+        return Number(matched ?.priceCents || options[0] ?.priceCents || 0) || null;
+    }
+
+    function setExpandedView(view) {
+        state.expandedView = state.expandedView === view ? null : view;
+        els.streamLayout.classList.toggle("layout-expanded", Boolean(state.expandedView));
+        els.streamLayout.classList.toggle("video-expanded", state.expandedView === "video");
+        els.streamLayout.classList.toggle("chat-expanded", state.expandedView === "chat");
+        els.videoExpandBtn.innerHTML = state.expandedView === "video" ? '<i class="bi bi-fullscreen-exit"></i>' : '<i class="bi bi-arrows-fullscreen"></i>';
+        els.chatExpandBtn.innerHTML = state.expandedView === "chat" ? '<i class="bi bi-fullscreen-exit"></i>' : '<i class="bi bi-layout-sidebar-inset"></i>';
+    }
+
+    function setInfo(message, type = "info") {
         els.infoBox.className = `alert alert-${type} mt-3 mb-0`;
         els.infoBox.textContent = message;
-      }
+    }
 
-      function escapeHtml(value) {
+    function escapeHtml(value) {
         return String(value).replace(/[&<>"']/g, (char) => ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          "\"": "&quot;",
-          "'": "&#039;"
-        }[char]));
-      }
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            "\"": "&quot;",
+            "'": "&#039;"
+        } [char]));
+    }
 
-      async function api(path, options = {}) {
+    async function api(path, options = {}) {
         const response = await fetch(path, {
-          credentials: "include",
-          headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-          ...options
+            credentials: "include",
+            headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+            ...options
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Poziadavka zlyhala.");
         return data;
-      }
+    }
 
-      function renderBroadcasters() {
+    function renderBroadcasters() {
         if (!state.broadcasters.length) {
-          els.broadcasterGrid.innerHTML = '<div class="col-12"><div class="panel p-3 text-secondary">Zatial nie je dostupny ziaden vysielajuci.</div></div>';
-          return;
+            els.broadcasterGrid.innerHTML = '<div class="col-12"><div class="panel p-3 text-secondary">Zatial nie je dostupny ziaden vysielajuci.</div></div>';
+            return;
         }
 
         els.broadcasterGrid.innerHTML = state.broadcasters.map((broadcaster) => `
@@ -530,7 +670,7 @@
                 </div>
               </div>
               <div class="p-3 d-flex justify-content-between">
-                <span>${broadcaster.online ? '<span class="online-dot d-inline-block me-2"></span>' : '<span class="offline-dot d-inline-block me-2"></span>'}${broadcaster.online ? "Vysiela" : "Nevysiela"}</span>
+                <span>${broadcaster.online ? '<span class="online-dot d-inline-block me-2"></span>' : '<span class="offline-dot d-inline-block me-2"></span>'}${broadcaster.online ? "Vysiela" : "Nevysiela"} &middot; ${Number(broadcaster.viewerCount || 0)} divakov</span>
                 <strong>${broadcaster.room.mode === "paid" ? broadcaster.room.priceCents ? formatPrice(broadcaster.room.priceCents) : "Caka" : "Free"}</strong>
               </div>
             </article>
@@ -538,37 +678,39 @@
         `).join("");
 
         document.querySelectorAll(".camera-card").forEach((card) => {
-          card.addEventListener("click", () => selectBroadcaster(card.dataset.id));
+            card.addEventListener("click", () => selectBroadcaster(card.dataset.id));
         });
-      }
+    }
 
-      function selectBroadcaster(id) {
+    function selectBroadcaster(id) {
         const broadcaster = state.broadcasters.find((item) => item.id === id);
         if (!broadcaster) return;
-        if (state.selectedBroadcaster?.id !== id) disconnectRoom();
+        if (state.selectedBroadcaster ?.id !== id) disconnectRoom();
         state.selectedBroadcaster = broadcaster;
         state.paid = false;
         state.promptedPaidRoomKey = null;
         els.chatMessages.innerHTML = '<div class="message"><strong>System:</strong> Chat sa pripoji po vstupe do miestnosti.</div>';
+        renderPricingOptions(broadcaster.room.pricingOptions);
         showWaitingPreview();
         renderAll();
         setInfo(broadcaster.online ? "Kamera je online. Pripajam ta do miestnosti." : "Vysielajuci je offline.", broadcaster.online ? "info" : "warning");
         maybeEnterSelectedRoom();
-      }
+    }
 
-      function updateSelectedBroadcaster(nextBroadcaster) {
+    function updateSelectedBroadcaster(nextBroadcaster) {
         if (!nextBroadcaster) return;
         state.selectedBroadcaster = nextBroadcaster;
         if (nextBroadcaster.room.mode === "paid" && !hasRoomAccess()) {
-          disconnectRoom();
-          showLockedPreview();
+            disconnectRoom();
+            showLockedPreview();
         }
+        if (isOwnRoom() && !nextBroadcaster.room.paidStartedAt) renderPricingOptions(nextBroadcaster.room.pricingOptions);
         renderAll();
         maybeEnterSelectedRoom();
-      }
+    }
 
-      function showWaitingPreview() {
-        const image = state.selectedBroadcaster?.previewImage || fallbackPreview;
+    function showWaitingPreview() {
+        const image = state.selectedBroadcaster ?.previewImage || fallbackPreview;
         els.videoEmpty.classList.remove("preview-locked");
         els.videoEmpty.style.backgroundImage = `linear-gradient(180deg, rgba(7, 18, 29, .28), rgba(7, 18, 29, .74)), url("${image}")`;
         els.videoEmpty.classList.remove("d-none");
@@ -579,11 +721,11 @@
             <div class="mt-2">${state.selectedBroadcaster?.online ? "Kamera je pripravena na vstup." : "Vysielajuci je offline."}</div>
           </div>
         `;
-      }
+    }
 
-      function showLockedPreview() {
+    function showLockedPreview() {
         const room = selectedRoom();
-        const image = state.selectedBroadcaster?.previewImage || fallbackPreview;
+        const image = state.selectedBroadcaster ?.previewImage || fallbackPreview;
         els.videoEmpty.classList.add("preview-locked");
         els.videoEmpty.style.backgroundImage = `linear-gradient(180deg, rgba(7, 18, 29, .18), rgba(7, 18, 29, .78)), url("${image}")`;
         els.videoEmpty.classList.remove("d-none");
@@ -594,155 +736,161 @@
             <div class="mt-2">${!room?.paidStartedAt ? "Plateny odpocet este nebol spusteny." : room?.canBuyAccess ? `Aktualny vstup stoji ${formatPrice(room.priceCents)}.` : "Vstup uz nie je mozny. Pockaj na bezplatny rezim."}</div>
           </div>
         `;
-      }
+    }
 
-      function disconnectRoom() {
+    function disconnectRoom() {
         if (state.room) {
-          state.intentionalDisconnect = true;
-          state.room.disconnect();
-          state.room = null;
+            state.intentionalDisconnect = true;
+            state.room.disconnect();
+            state.room = null;
         }
         if (state.socket) {
-          state.socket.disconnect();
-          state.socket = null;
+            state.socket.disconnect();
+            state.socket = null;
         }
         state.localTracks.forEach((track) => track.stop());
         state.localTracks = [];
         document.querySelectorAll("#videoStage video, body audio").forEach((element) => element.remove());
         els.chatInput.disabled = true;
         els.chatSendBtn.disabled = true;
-      }
+    }
 
-      function renderAll() {
+    function renderAll() {
         const loggedIn = Boolean(state.user);
         const room = selectedRoom();
-        const roleLabel = isBroadcaster() ? "Vysielajuci" : "Divak";
+        const roleLabel = isBroadcaster() ? "Vysielajuci" : isAdmin() ? "Admin" : "Divak";
         els.userBadge.textContent = loggedIn ? `${roleLabel}: ${state.user.nickname}` : "Neprihlaseny";
         els.creditBadge.textContent = loggedIn ? `Kredit: ${formatPrice(state.user.creditBalanceCents || 0)}` : "Kredit: 0 EUR";
-        els.creditBadge.classList.toggle("d-none", !loggedIn);
+        els.creditBadge.classList.toggle("d-none", !loggedIn || isAdmin());
         els.logoutBtn.classList.toggle("d-none", !loggedIn);
         els.authPanel.classList.toggle("d-none", loggedIn);
         els.broadcasterTools.classList.toggle("d-none", !isBroadcaster());
-        els.creditPanel.classList.toggle("d-none", !loggedIn || isBroadcaster());
+        els.creditPanel.classList.toggle("d-none", !loggedIn || isBroadcaster() || isAdmin());
 
         els.roomTitle.textContent = state.selectedBroadcaster ? `Miestnost: ${state.selectedBroadcaster.nickname}` : "Video miestnost";
-        els.liveBadge.innerHTML = state.selectedBroadcaster?.online
-          ? '<span class="online-dot"></span> ONLINE'
-          : '<span class="offline-dot"></span> OFFLINE';
+        els.liveBadge.innerHTML = state.selectedBroadcaster ?.online ?
+            '<span class="online-dot"></span> ONLINE' :
+            '<span class="offline-dot"></span> OFFLINE';
 
         els.cameraToggle.classList.toggle("d-none", !isOwnRoom());
         els.micToggle.classList.toggle("d-none", !isOwnRoom());
-        els.paidModeBtn.classList.toggle("d-none", !isOwnRoom() || room?.mode === "paid");
-        els.freeModeBtn.classList.toggle("d-none", !isOwnRoom() || room?.mode === "free");
-        els.countdownSetup.classList.toggle("d-none", !(isOwnRoom() && room?.mode === "paid" && !room?.paidStartedAt));
+        els.paidModeBtn.classList.toggle("d-none", !isOwnRoom() || room ?.mode === "paid");
+        els.freeModeBtn.classList.toggle("d-none", !isOwnRoom() || room ?.mode === "free");
+        els.countdownSetup.classList.toggle("d-none", !(isOwnRoom() && room ?.mode === "paid" && !room ?.paidStartedAt));
         els.payBtn.classList.toggle("d-none", !loggedIn || isOwnRoom());
         els.payBtn.disabled = !loggedIn;
-        const canAttemptJoin = room?.mode === "free" || hasRoomAccess() || Boolean(room?.canBuyAccess);
+        const canAttemptJoin = room ?.mode === "free" || hasRoomAccess() || Boolean(room ?.canBuyAccess);
         els.joinBtn.disabled = !loggedIn || !state.selectedBroadcaster || (!state.selectedBroadcaster.online && !isOwnRoom()) || !canAttemptJoin;
-        els.joinBtnText.textContent = isOwnRoom() ? "Spustit vysielanie" : room?.mode === "paid" && !hasRoomAccess() ? "Odsuhlasit a vstupit" : "Vstupit do miestnosti";
-        els.paidBadge.classList.toggle("d-none", !hasRoomAccess() || room?.mode !== "paid");
-        els.payBox.classList.toggle("d-none", room?.mode !== "paid" || isOwnRoom());
+        els.joinBtnText.textContent = isOwnRoom() ? "Spustit vysielanie" : room ?.mode === "paid" && !hasRoomAccess() ? "Odsuhlasit a vstupit" : "Vstupit do miestnosti";
+        els.paidBadge.classList.toggle("d-none", !hasRoomAccess() || room ?.mode !== "paid");
+        els.payBox.classList.toggle("d-none", room ?.mode !== "paid" || isOwnRoom() || isAdmin());
 
-        if (room?.mode === "paid") {
-          els.currentPrice.textContent = !room.paidStartedAt ? "Caka sa" : room.priceCents ? formatPrice(room.priceCents) : "Zatvorene";
-          els.payDescription.textContent = !room.paidStartedAt
-            ? "Vysielajuci este nespustil plateny odpocet."
-            : room.canBuyAccess
-            ? `Zostava ${formatTime(room.remainingMs)}. Pri vstupe sa ti z kreditu strhne ${formatPrice(room.priceCents)}.`
-            : "Pod 2 minuty sa uz neda vstupit.";
+        if (room ?.mode === "paid") {
+            els.currentPrice.textContent = !room.paidStartedAt ? "Caka sa" : room.priceCents ? formatPrice(room.priceCents) : "Zatvorene";
+            els.payDescription.textContent = isAdmin() ?
+                "Admin ma vstup do platenej miestnosti bez strhnutia kreditu." :
+                !room.paidStartedAt ?
+                "Vysielajuci este nespustil plateny odpocet." :
+                room.canBuyAccess ?
+                `Zostava ${formatTime(room.remainingMs)}. Pri vstupe sa ti z kreditu strhne ${formatPrice(room.priceCents)}.` :
+                "Pod 2 minuty sa uz neda vstupit.";
         }
 
-        els.countdownWrap.classList.toggle("d-none", !(room?.mode === "paid" && isOwnRoom() && room?.paidStartedAt));
-        els.roomStatus.textContent = !state.selectedBroadcaster
-          ? "Vyber online kameru."
-          : room?.mode === "paid"
-            ? !room.paidStartedAt ? "Platena miestnost je pripravena. Vysielajuci este nespustil odpocet." : room.canBuyAccess ? `Platena miestnost. Aktualna cena ${formatPrice(room.priceCents)}.` : "Vstup uz nie je mozny. Caka sa na bezplatny rezim."
-            : "Bezplatna miestnost. Divaci mozu vstupit bez platby.";
+        els.countdownWrap.classList.toggle("d-none", !(room ?.mode === "paid" && isOwnRoom() && room ?.paidStartedAt));
+        const viewerText = state.selectedBroadcaster ? ` Divaci teraz: ${Number(state.selectedBroadcaster.viewerCount || 0)}.` : "";
+        els.roomStatus.textContent = !state.selectedBroadcaster ?
+            "Vyber online kameru." :
+            room ?.mode === "paid" ?
+            (!room.paidStartedAt ? "Platena miestnost je pripravena. Vysielajuci este nespustil odpocet." : room.canBuyAccess ? `Platena miestnost. Aktualna cena ${formatPrice(room.priceCents)}.` : "Vstup uz nie je mozny. Caka sa na bezplatny rezim.") + viewerText :
+            `Bezplatna miestnost. Divaci mozu vstupit bez platby.${viewerText}`;
 
         renderBroadcasters();
         renderCountdown();
-      }
+    }
 
-      function renderCountdown() {
+    function renderCountdown() {
         const room = selectedRoom();
         if (!room || room.mode !== "paid" || !room.paidStartedAt) return;
         const totalMs = Math.max(60000, Number(room.countdownMinutes || 5) * 60 * 1000);
         const percent = Math.max(0, Math.min(100, (room.remainingMs / totalMs) * 100));
         els.countdownText.textContent = formatTime(room.remainingMs);
         els.countdownBar.style.width = `${percent}%`;
-      }
+    }
 
-      async function loadBroadcasters() {
+    async function loadBroadcasters() {
         const data = await api("/api/broadcasters");
         state.broadcasters = data.broadcasters;
-        if (state.user?.role === "broadcaster") {
-          const own = state.broadcasters.find((item) => item.id === state.user.id);
-          if (own) state.selectedBroadcaster = own;
+        if (state.user ?.role === "broadcaster") {
+            const own = state.broadcasters.find((item) => item.id === state.user.id);
+            if (own) {
+                state.selectedBroadcaster = own;
+                renderPricingOptions(own.room.pricingOptions);
+            }
         } else if (state.selectedBroadcaster) {
-          const updated = state.broadcasters.find((item) => item.id === state.selectedBroadcaster.id);
-          if (updated) updateSelectedBroadcaster(updated);
+            const updated = state.broadcasters.find((item) => item.id === state.selectedBroadcaster.id);
+            if (updated) updateSelectedBroadcaster(updated);
         }
         renderAll();
-      }
+    }
 
-      async function refreshMe() {
+    async function refreshMe() {
         const data = await api("/api/me");
         state.user = data.user;
         await loadBroadcasters();
-      }
+    }
 
-      async function login(email, password) {
+    async function login(email, password) {
         const data = await api("/api/auth/login", {
-          method: "POST",
-          body: JSON.stringify({ email, password })
+            method: "POST",
+            body: JSON.stringify({ email, password })
         });
         state.user = data.user;
         await loadBroadcasters();
         setInfo(isBroadcaster() ? "Si prihlaseny ako vysielajuci." : "Si prihlaseny ako divak.", "success");
-      }
+    }
 
-      async function register(nickname, email, password, confirmPassword) {
+    async function register(nickname, email, password, confirmPassword) {
         if (password !== confirmPassword) {
-          setInfo("Hesla sa nezhoduju.", "warning");
-          return;
+            setInfo("Hesla sa nezhoduju.", "warning");
+            return;
         }
         const data = await api("/api/auth/register", {
-          method: "POST",
-          body: JSON.stringify({ nickname, email, password, confirmPassword })
+            method: "POST",
+            body: JSON.stringify({ nickname, email, password, confirmPassword })
         });
         state.user = data.user;
         await loadBroadcasters();
         setInfo("Ucet je vytvoreny. Novy pouzivatel je automaticky divak.", "success");
-      }
+    }
 
-      async function logout() {
+    async function logout() {
         await api("/api/auth/logout", { method: "POST" });
         window.location.href = "/";
-      }
+    }
 
-      async function startCheckout() {
+    async function startCheckout() {
         if (!state.selectedBroadcaster) {
-          setInfo("Kredit si mozes dobit aj bez vybratej kamery.", "info");
+            setInfo("Kredit si mozes dobit aj bez vybratej kamery.", "info");
         }
         if (state.selectedBroadcaster) {
-          sessionStorage.setItem("livecamPendingBroadcasterId", state.selectedBroadcaster.id);
+            sessionStorage.setItem("livecamPendingBroadcasterId", state.selectedBroadcaster.id);
         }
         const amountEuros = Number(els.topupAmount.value || 0);
         const data = await api("/api/payments/checkout", {
-          method: "POST",
-          body: JSON.stringify({ amountEuros })
+            method: "POST",
+            body: JSON.stringify({ amountEuros })
         });
         window.location.href = data.url;
-      }
+    }
 
-      async function verifyCheckoutFromUrl() {
+    async function verifyCheckoutFromUrl() {
         const params = new URLSearchParams(window.location.search);
         const sessionId = params.get("session_id");
         if (params.get("payment") !== "credit_success" || !sessionId) return;
 
         const data = await api("/api/payments/verify-session", {
-          method: "POST",
-          body: JSON.stringify({ sessionId })
+            method: "POST",
+            body: JSON.stringify({ sessionId })
         });
         state.user = data.user || state.user;
         window.history.replaceState({}, "", "/");
@@ -750,123 +898,123 @@
         setInfo("Kredit bol uspesne dobity.", "success");
         const pendingBroadcasterId = sessionStorage.getItem("livecamPendingBroadcasterId");
         if (pendingBroadcasterId) {
-          sessionStorage.removeItem("livecamPendingBroadcasterId");
-          selectBroadcaster(pendingBroadcasterId);
+            sessionStorage.removeItem("livecamPendingBroadcasterId");
+            selectBroadcaster(pendingBroadcasterId);
         }
-      }
+    }
 
-      function attachTrack(track, participant) {
+    function attachTrack(track, participant) {
         if (track.kind !== "video" && track.kind !== "audio") return;
         const element = track.attach();
         element.dataset.participant = participant.identity;
         if (track.kind === "video") {
-          document.querySelectorAll("#videoStage video").forEach((oldVideo) => oldVideo.remove());
-          els.videoStage.prepend(element);
-          els.videoEmpty.classList.add("d-none");
+            document.querySelectorAll("#videoStage video").forEach((oldVideo) => oldVideo.remove());
+            els.videoStage.prepend(element);
+            els.videoEmpty.classList.add("d-none");
         } else {
-          document.body.appendChild(element);
+            document.body.appendChild(element);
         }
-      }
+    }
 
-      function detachTrack(track) {
+    function detachTrack(track) {
         track.detach().forEach((element) => element.remove());
         if (!document.querySelector("#videoStage video")) showWaitingPreview();
-      }
+    }
 
-      async function connectRoom() {
+    async function connectRoom() {
         if (!state.selectedBroadcaster) {
-          setInfo("Najprv vyber kameru.", "warning");
-          return;
+            setInfo("Najprv vyber kameru.", "warning");
+            return;
         }
         if (state.entryInProgress) return;
         if (state.room) {
-          setInfo(isOwnRoom() ? "Vysielanie uz bezi." : "Uz si pripojeny.", "info");
-          return;
+            setInfo(isOwnRoom() ? "Vysielanie uz bezi." : "Uz si pripojeny.", "info");
+            return;
         }
 
         state.entryInProgress = true;
         try {
-          const data = await api("/api/livekit/token", {
-            method: "POST",
-            body: JSON.stringify({ broadcasterId: state.selectedBroadcaster.id })
-          });
-
-          state.user = data.user || state.user;
-          state.paid = Boolean(data.paid);
-          updateSelectedBroadcaster(data.broadcaster);
-
-          const room = new LivekitClient.Room({ adaptiveStream: true, dynacast: true });
-          room.on(LivekitClient.RoomEvent.TrackSubscribed, (track, publication, participant) => attachTrack(track, participant));
-          room.on(LivekitClient.RoomEvent.TrackUnsubscribed, detachTrack);
-          room.on(LivekitClient.RoomEvent.Disconnected, () => {
-            els.chatInput.disabled = true;
-            els.chatSendBtn.disabled = true;
-            if (state.intentionalDisconnect) {
-              state.intentionalDisconnect = false;
-              return;
-            }
-            state.room = null;
-            setInfo("Video spojenie bolo odpojene. Skus vstupit znova.", "warning");
-          });
-
-          await room.connect(data.url, data.token);
-          state.room = room;
-
-          room.remoteParticipants.forEach((participant) => {
-            participant.trackPublications.forEach((publication) => {
-              if (publication.track) attachTrack(publication.track, participant);
+            const data = await api("/api/livekit/token", {
+                method: "POST",
+                body: JSON.stringify({ broadcasterId: state.selectedBroadcaster.id })
             });
-          });
 
-          if (data.canPublish) {
-            const tracks = await LivekitClient.createLocalTracks({ audio: true, video: true });
-            state.localTracks = tracks;
-            for (const track of tracks) {
-              await room.localParticipant.publishTrack(track);
-              if (track.kind === "video") attachTrack(track, room.localParticipant);
+            state.user = data.user || state.user;
+            state.paid = Boolean(data.paid);
+            updateSelectedBroadcaster(data.broadcaster);
+
+            const room = new LivekitClient.Room({ adaptiveStream: true, dynacast: true });
+            room.on(LivekitClient.RoomEvent.TrackSubscribed, (track, publication, participant) => attachTrack(track, participant));
+            room.on(LivekitClient.RoomEvent.TrackUnsubscribed, detachTrack);
+            room.on(LivekitClient.RoomEvent.Disconnected, () => {
+                els.chatInput.disabled = true;
+                els.chatSendBtn.disabled = true;
+                if (state.intentionalDisconnect) {
+                    state.intentionalDisconnect = false;
+                    return;
+                }
+                state.room = null;
+                setInfo("Video spojenie bolo odpojene. Skus vstupit znova.", "warning");
+            });
+
+            await room.connect(data.url, data.token);
+            state.room = room;
+
+            room.remoteParticipants.forEach((participant) => {
+                participant.trackPublications.forEach((publication) => {
+                    if (publication.track) attachTrack(publication.track, participant);
+                });
+            });
+
+            if (data.canPublish) {
+                const tracks = await LivekitClient.createLocalTracks({ audio: true, video: true });
+                state.localTracks = tracks;
+                for (const track of tracks) {
+                    await room.localParticipant.publishTrack(track);
+                    if (track.kind === "video") attachTrack(track, room.localParticipant);
+                }
             }
-          }
 
-          connectChat();
-          setInfo(data.canPublish ? "Vysielas kameru a mikrofon." : "Si pripojeny ako divak.", "success");
+            connectChat();
+            setInfo(data.canPublish ? "Vysielas kameru a mikrofon." : "Si pripojeny ako divak.", "success");
         } catch (error) {
-          if (/Nemas dost kreditu/i.test(error.message)) {
-            const room = selectedRoom();
-            const neededCents = Math.max(room?.priceCents || 100, 100);
-            els.topupAmount.value = Math.max(Number(els.topupAmount.value || 0), Math.ceil(neededCents / 100));
-            setInfo("Na vstup nemas dost kreditu. Presmerujem ta na dobitie kreditu.", "warning");
-            await startCheckout();
-            return;
-          }
-          throw error;
+            if (/Nemas dost kreditu/i.test(error.message)) {
+                const room = selectedRoom();
+                const neededCents = Math.max(room ?.priceCents || 100, 100);
+                els.topupAmount.value = Math.max(Number(els.topupAmount.value || 0), Math.ceil(neededCents / 100));
+                setInfo("Na vstup nemas dost kreditu. Presmerujem ta na dobitie kreditu.", "warning");
+                await startCheckout();
+                return;
+            }
+            throw error;
         } finally {
-          state.entryInProgress = false;
+            state.entryInProgress = false;
         }
-      }
+    }
 
-      async function maybeEnterSelectedRoom() {
+    async function maybeEnterSelectedRoom() {
         const room = selectedRoom();
         if (!state.user || !state.selectedBroadcaster || state.room || state.entryInProgress) return;
         if (isOwnRoom()) {
-          await connectRoom();
-          return;
+            await connectRoom();
+            return;
         }
         if (!state.selectedBroadcaster.online) return;
 
-        if (room?.mode === "free") {
-          if (state.autoJoinRoomId === state.selectedBroadcaster.id) return;
-          state.autoJoinRoomId = state.selectedBroadcaster.id;
-          connectRoom().catch((error) => {
-            state.autoJoinRoomId = null;
-            setInfo(error.message, "warning");
-          });
-          return;
+        if (room ?.mode === "free") {
+            if (state.autoJoinRoomId === state.selectedBroadcaster.id) return;
+            state.autoJoinRoomId = state.selectedBroadcaster.id;
+            connectRoom().catch((error) => {
+                state.autoJoinRoomId = null;
+                setInfo(error.message, "warning");
+            });
+            return;
         }
 
-        if (room?.mode !== "paid") return;
+        if (room ?.mode !== "paid") return;
         if (hasRoomAccess()) {
-          await connectRoom();
-          return;
+            await connectRoom();
+            return;
         }
         if (!room.canBuyAccess) return;
         const key = paidRoomKey();
@@ -876,121 +1024,134 @@
         const priceText = formatPrice(room.priceCents);
         const approved = window.confirm(`Vstup do tejto miestnosti je plateny. Z kreditu sa ti odpocita ${priceText}. Chces vstupit?`);
         if (!approved) {
-          setInfo("Vstup do platenej miestnosti nebol potvrdeny.", "info");
-          return;
+            setInfo("Vstup do platenej miestnosti nebol potvrdeny.", "info");
+            return;
         }
 
         if (Number(state.user.creditBalanceCents || 0) < Number(room.priceCents || 0)) {
-          els.topupAmount.value = Math.max(Number(els.topupAmount.value || 0), Math.ceil(Number(room.priceCents || 100) / 100));
-          setInfo("Na vstup nemas dost kreditu. Presmerujem ta na platbu.", "warning");
-          startCheckout().catch((error) => setInfo(error.message, "warning"));
-          return;
+            els.topupAmount.value = Math.max(Number(els.topupAmount.value || 0), Math.ceil(Number(room.priceCents || 100) / 100));
+            setInfo("Na vstup nemas dost kreditu. Presmerujem ta na platbu.", "warning");
+            startCheckout().catch((error) => setInfo(error.message, "warning"));
+            return;
         }
 
         connectRoom().catch((error) => setInfo(error.message, "warning"));
-      }
+    }
 
-      function connectChat() {
+    function connectChat() {
         if (state.socket) return;
         state.socket = io({ withCredentials: true, query: { broadcasterId: state.selectedBroadcaster.id } });
         state.socket.on("connect", () => {
-          els.chatInput.disabled = false;
-          els.chatSendBtn.disabled = false;
+            els.chatInput.disabled = false;
+            els.chatSendBtn.disabled = false;
         });
         state.socket.on("connect_error", (error) => setInfo(error.message, "warning"));
         state.socket.on("chat:message", appendMessage);
+        state.socket.on("user:update", (user) => {
+            state.user = user;
+            renderAll();
+        });
         state.socket.on("room:state", (room) => {
-          updateSelectedBroadcaster({ ...state.selectedBroadcaster, room });
-          if (room.mode === "paid" && !hasRoomAccess()) showLockedPreview();
+            updateSelectedBroadcaster({ ...state.selectedBroadcaster, room });
+            if (room.mode === "paid" && !hasRoomAccess()) showLockedPreview();
         });
         state.socket.on("broadcasters:update", (broadcasters) => {
-          state.broadcasters = broadcasters;
-          const updated = broadcasters.find((item) => item.id === state.selectedBroadcaster?.id);
-          if (updated) updateSelectedBroadcaster(updated);
-          renderAll();
+            state.broadcasters = broadcasters;
+            const updated = broadcasters.find((item) => item.id === state.selectedBroadcaster ?.id);
+            if (updated) updateSelectedBroadcaster(updated);
+            renderAll();
         });
-      }
+    }
 
-      async function setRoomMode(mode) {
+    async function setRoomMode(mode) {
         const data = await api("/api/room/mode", {
-          method: "POST",
-          body: JSON.stringify({ mode, countdownMinutes: Number(els.countdownMinutes.value || 5) })
+            method: "POST",
+            body: JSON.stringify({
+                mode,
+                countdownMinutes: Number(els.countdownMinutes.value || 5),
+                pricingOptions: collectPricingOptions()
+            })
         });
         updateSelectedBroadcaster({ ...state.selectedBroadcaster, room: data.room, online: true });
         setInfo(mode === "paid" ? "Miestnost je platena. Nastav cas a spusti odpocet." : "Miestnost je opat bezplatna.", "success");
-      }
+    }
 
-      async function startCountdown() {
+    async function startCountdown() {
         const data = await api("/api/room/countdown/start", {
-          method: "POST",
-          body: JSON.stringify({ countdownMinutes: Number(els.countdownMinutes.value || 5) })
+            method: "POST",
+            body: JSON.stringify({
+                countdownMinutes: Number(els.countdownMinutes.value || 5),
+                pricingOptions: collectPricingOptions()
+            })
         });
         updateSelectedBroadcaster({ ...state.selectedBroadcaster, room: data.room, online: true });
         setInfo("Plateny odpocet bol spusteny. Divaci platia podla zostavajuceho casu.", "success");
-      }
+    }
 
-      async function savePreview() {
+    async function savePreview() {
         const file = els.previewUpload.files[0];
         if (!file) {
-          setInfo("Najprv vyber obrazok.", "warning");
-          return;
+            setInfo("Najprv vyber obrazok.", "warning");
+            return;
         }
         const reader = new FileReader();
         reader.onload = async () => {
-          try {
-            await api("/api/broadcaster/preview", {
-              method: "POST",
-              body: JSON.stringify({ previewImage: reader.result })
-            });
-            await loadBroadcasters();
-            setInfo("Nahladovy obrazok je ulozeny.", "success");
-          } catch (error) {
-            setInfo(error.message, "warning");
-          }
+            try {
+                await api("/api/broadcaster/preview", {
+                    method: "POST",
+                    body: JSON.stringify({ previewImage: reader.result })
+                });
+                await loadBroadcasters();
+                setInfo("Nahladovy obrazok je ulozeny.", "success");
+            } catch (error) {
+                setInfo(error.message, "warning");
+            }
         };
         reader.readAsDataURL(file);
-      }
+    }
 
-      function appendMessage(message) {
+    function appendMessage(message) {
         const item = document.createElement("div");
         item.className = `message ${message.name === state.user?.nickname ? "mine" : ""}`;
         item.innerHTML = `<strong>${escapeHtml(message.name)}:</strong> ${escapeHtml(message.text)}`;
         els.chatMessages.appendChild(item);
         item.scrollIntoView({ behavior: "smooth", block: "end" });
-      }
+    }
 
-      document.querySelector("#loginForm").addEventListener("submit", (event) => {
+    document.querySelector("#loginForm").addEventListener("submit", (event) => {
         event.preventDefault();
         login(document.querySelector("#loginEmail").value, document.querySelector("#loginPassword").value)
-          .catch((error) => setInfo(error.message, "warning"));
-      });
+            .catch((error) => setInfo(error.message, "warning"));
+    });
 
-      document.querySelector("#registerForm").addEventListener("submit", (event) => {
+    document.querySelector("#registerForm").addEventListener("submit", (event) => {
         event.preventDefault();
         register(
-          document.querySelector("#registerNickname").value,
-          document.querySelector("#registerEmail").value,
-          document.querySelector("#registerPassword").value,
-          document.querySelector("#registerPasswordConfirm").value
+            document.querySelector("#registerNickname").value,
+            document.querySelector("#registerEmail").value,
+            document.querySelector("#registerPassword").value,
+            document.querySelector("#registerPasswordConfirm").value
         ).catch((error) => setInfo(error.message, "warning"));
-      });
+    });
 
-      els.logoutBtn.addEventListener("click", logout);
-      els.savePreviewBtn.addEventListener("click", savePreview);
-      els.payBtn.addEventListener("click", startCheckout);
-      els.topupBtn.addEventListener("click", startCheckout);
-      els.paidModeBtn.addEventListener("click", () => setRoomMode("paid").catch((error) => setInfo(error.message, "warning")));
-      els.freeModeBtn.addEventListener("click", () => setRoomMode("free").catch((error) => setInfo(error.message, "warning")));
-      els.startCountdownBtn.addEventListener("click", () => startCountdown().catch((error) => setInfo(error.message, "warning")));
-      els.joinBtn.addEventListener("click", () => maybeEnterSelectedRoom().catch((error) => setInfo(error.message, "warning")));
-      document.querySelector("#chatForm").addEventListener("submit", (event) => {
+    els.logoutBtn.addEventListener("click", logout);
+    els.savePreviewBtn.addEventListener("click", savePreview);
+    els.payBtn.addEventListener("click", startCheckout);
+    els.topupBtn.addEventListener("click", startCheckout);
+    els.paidModeBtn.addEventListener("click", () => setRoomMode("paid").catch((error) => setInfo(error.message, "warning")));
+    els.freeModeBtn.addEventListener("click", () => setRoomMode("free").catch((error) => setInfo(error.message, "warning")));
+    els.startCountdownBtn.addEventListener("click", () => startCountdown().catch((error) => setInfo(error.message, "warning")));
+    els.joinBtn.addEventListener("click", () => maybeEnterSelectedRoom().catch((error) => setInfo(error.message, "warning")));
+    els.videoExpandBtn.addEventListener("click", () => setExpandedView("video"));
+    els.chatExpandBtn.addEventListener("click", () => setExpandedView("chat"));
+    document.querySelector("#chatForm").addEventListener("submit", (event) => {
         event.preventDefault();
         const text = els.chatInput.value.trim();
         if (!text || !state.socket) return;
         state.socket.emit("chat:message", text);
         els.chatInput.value = "";
-      });
-      els.cameraToggle.addEventListener("click", () => {
+    });
+    els.cameraToggle.addEventListener("click", () => {
         const videoTrack = state.localTracks.find((track) => track.kind === "video");
         if (!videoTrack) return;
         videoTrack.mediaStreamTrack.enabled = !videoTrack.mediaStreamTrack.enabled;
@@ -998,8 +1159,8 @@
         els.cameraToggle.classList.toggle("btn-outline-danger", !enabled);
         els.cameraToggle.classList.toggle("btn-light", enabled);
         els.cameraToggle.innerHTML = enabled ? '<i class="bi bi-camera-video-fill me-1"></i> Kamera' : '<i class="bi bi-camera-video-off-fill me-1"></i> Kamera vyp.';
-      });
-      els.micToggle.addEventListener("click", () => {
+    });
+    els.micToggle.addEventListener("click", () => {
         const audioTrack = state.localTracks.find((track) => track.kind === "audio");
         if (!audioTrack) return;
         audioTrack.mediaStreamTrack.enabled = !audioTrack.mediaStreamTrack.enabled;
@@ -1007,30 +1168,32 @@
         els.micToggle.classList.toggle("btn-outline-danger", !enabled);
         els.micToggle.classList.toggle("btn-light", enabled);
         els.micToggle.innerHTML = enabled ? '<i class="bi bi-mic-fill me-1"></i> Mikrofon' : '<i class="bi bi-mic-mute-fill me-1"></i> Mikrofon vyp.';
-      });
+    });
 
-      window.setInterval(() => {
+    window.setInterval(() => {
         const room = selectedRoom();
-        if (room?.mode === "paid" && room.paidEndsAt) {
-          room.remainingMs = Math.max(0, new Date(room.paidEndsAt).getTime() - Date.now());
-          room.priceCents = room.remainingMs >= 120000 ? Math.min(5, Math.floor(room.remainingMs / 60000)) * 100 : null;
-          room.canBuyAccess = room.remainingMs >= 120000;
-          if (!hasRoomAccess() && state.room) {
-            disconnectRoom();
-            showLockedPreview();
-          }
-          renderAll();
+        if (room ?.mode === "paid" && room.paidEndsAt) {
+            room.remainingMs = Math.max(0, new Date(room.paidEndsAt).getTime() - Date.now());
+            room.priceCents = priceForRemaining(room);
+            room.canBuyAccess = room.remainingMs >= 120000 && Boolean(room.priceCents);
+            if (!hasRoomAccess() && state.room) {
+                disconnectRoom();
+                showLockedPreview();
+            }
+            renderAll();
         }
-      }, 1000);
+    }, 1000);
 
-      window.setInterval(() => {
+    window.setInterval(() => {
         if (!state.user || state.room) return;
         loadBroadcasters().catch(() => {});
-      }, 3000);
+    }, 3000);
 
-      refreshMe()
+    renderPricingOptions();
+    refreshMe()
         .then(verifyCheckoutFromUrl)
         .catch(() => renderAll());
     </script>
-  </body>
+</body>
+
 </html>

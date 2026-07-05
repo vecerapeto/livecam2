@@ -54,11 +54,11 @@ const viewerConnections = new Map();
 const processedStripeSessions = new Set();
 
 const defaultPricingOptions = [
+  { minutes: 3, priceCents: 300 },
+  { minutes: 4, priceCents: 400 },
   { minutes: 5, priceCents: 500 },
-  { minutes: 15, priceCents: 1000 },
-  { minutes: 30, priceCents: 2000 },
-  { minutes: 45, priceCents: 3000 },
-  { minutes: 60, priceCents: 4000 }
+  { minutes: 6, priceCents: 600 },
+  { minutes: 7, priceCents: 700 }
 ];
 
 function ensureDataFile() {
@@ -118,6 +118,8 @@ function getRoomState(broadcasterId) {
     roomStates.set(broadcasterId, {
       broadcasterId,
       mode: 'free',
+      externalStream: null,
+      externalSchedule: null,
       countdownMinutes: 5,
       pricingOptions: defaultPricingOptions,
       purchaseCount: 0,
@@ -134,6 +136,58 @@ function remainingMsFor(room) {
   return Math.max(0, new Date(room.paidEndsAt).getTime() - Date.now());
 }
 
+
+function normalizeScheduleMinutes(value, fallback) {
+  const minutes = Math.round(Number(value || fallback));
+  return Math.max(1, Math.min(maxCountdownMinutes, Number.isFinite(minutes) ? minutes : fallback));
+}
+
+function startExternalFreePhase(room, now = Date.now()) {
+  if (!room.externalSchedule) return;
+  room.mode = 'free';
+  room.paidStartedAt = null;
+  room.paidEndsAt = null;
+  room.purchaseCount = 0;
+  room.externalSchedule.phase = 'free';
+  room.externalSchedule.phaseStartedAt = new Date(now).toISOString();
+  room.externalSchedule.phaseEndsAt = new Date(now + room.externalSchedule.freeMinutes * 60 * 1000).toISOString();
+  room.updatedAt = room.externalSchedule.phaseStartedAt;
+}
+
+function startExternalPaidPhase(room, now = Date.now()) {
+  if (!room.externalSchedule) return;
+  room.mode = 'paid';
+  room.purchaseCount = 0;
+  room.countdownMinutes = room.externalSchedule.paidMinutes;
+  room.paidStartedAt = new Date(now).toISOString();
+  room.paidEndsAt = new Date(now + room.externalSchedule.paidMinutes * 60 * 1000).toISOString();
+  room.externalSchedule.phase = 'paid';
+  room.externalSchedule.phaseStartedAt = room.paidStartedAt;
+  room.externalSchedule.phaseEndsAt = room.paidEndsAt;
+  room.updatedAt = room.paidStartedAt;
+}
+
+function advanceExternalSchedules() {
+  const now = Date.now();
+  let changed = false;
+  for (const room of roomStates.values()) {
+    if (!room.externalStream?.embedUrl || !room.externalSchedule?.phaseEndsAt) continue;
+    if (new Date(room.externalSchedule.phaseEndsAt).getTime() > now) continue;
+
+    if (room.externalSchedule.phase === 'free') {
+      startExternalPaidPhase(room, now);
+    } else if (room.externalSchedule.repeat) {
+      startExternalFreePhase(room, now);
+    } else {
+      room.externalSchedule.phaseEndsAt = null;
+      room.updatedAt = new Date(now).toISOString();
+    }
+
+    io.to(roomNameFor(room.broadcasterId)).emit('room:state', serializeRoom(room));
+    changed = true;
+  }
+  if (changed) emitBroadcasters();
+}
 function normalizePricingOptions(value) {
   const options = Array.isArray(value) ? value : defaultPricingOptions;
   const normalized = options
@@ -154,6 +208,70 @@ function normalizePricingOptions(value) {
     }
   }
   return unique.length ? unique : defaultPricingOptions;
+}
+
+function normalizeExternalStreamUrl(value) {
+  const rawUrl = String(value || '').trim();
+  if (!rawUrl) return null;
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    const error = new Error('Zadaj platny odkaz na YouTube alebo Bunny Stream.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    const error = new Error('Odkaz musi zacinat na http alebo https.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  let type = 'external';
+  let embedUrl = parsed.href;
+  let cleanPlayer = false;
+
+  if (hostname === 'youtu.be') {
+    const videoId = parsed.pathname.split('/').filter(Boolean)[0];
+    if (videoId) {
+      type = 'youtube';
+      embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&playsinline=1`;
+    }
+  } else if (hostname.endsWith('youtube.com') || hostname.endsWith('youtube-nocookie.com')) {
+    const videoId = parsed.searchParams.get('v');
+    const livePath = parsed.pathname.match(/\/live\/([^/?#]+)/);
+    const embedPath = parsed.pathname.match(/\/embed\/([^/?#]+)/);
+    const shortsPath = parsed.pathname.match(/\/shorts\/([^/?#]+)/);
+    const resolvedId = videoId || livePath?.[1] || embedPath?.[1] || shortsPath?.[1];
+    if (resolvedId) {
+      type = 'youtube';
+      embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(resolvedId)}?autoplay=1&playsinline=1`;
+    }
+  } else if (
+    hostname.endsWith('mediadelivery.net')
+    || hostname.endsWith('b-cdn.net')
+    || hostname.includes('bunny')
+  ) {
+    type = 'bunny';
+    cleanPlayer = true;
+    parsed.searchParams.set('autoplay', 'true');
+    parsed.searchParams.set('muted', 'true');
+    parsed.searchParams.set('preload', 'true');
+    parsed.searchParams.set('responsive', 'true');
+    parsed.searchParams.set('controls', 'false');
+    embedUrl = parsed.href;
+  }
+
+  return {
+    type,
+    url: parsed.href,
+    embedUrl,
+    cleanPlayer,
+    updatedAt: new Date().toISOString()
+  };
 }
 
 function priceCentsFor(room) {
@@ -209,7 +327,7 @@ function publicBroadcaster(user) {
     id: user.id,
     nickname: user.nickname,
     previewImage: user.previewImage || null,
-    online: broadcasterPresence.has(user.id),
+    online: broadcasterPresence.has(user.id) || Boolean(room.externalStream?.embedUrl),
     viewerCount: viewerConnections.get(user.id)?.size || 0,
     room: serializeRoom(room)
   };
@@ -596,6 +714,39 @@ app.post('/api/room/countdown/start', requireAuth, (req, res) => {
   res.json({ room: serializeRoom(room) });
 });
 
+app.post('/api/room/external-stream', requireAuth, (req, res) => {
+  if (!canBroadcast(req.user)) {
+    return res.status(403).json({ error: 'Len vysielajuci moze pridat externy stream.' });
+  }
+
+  const room = getRoomState(req.user.id);
+  room.externalStream = normalizeExternalStreamUrl(req.body?.streamUrl);
+  if (room.externalStream) {
+    const freeMinutes = normalizeScheduleMinutes(req.body?.freeMinutes, room.externalSchedule?.freeMinutes || 5);
+    const paidMinutes = normalizeScheduleMinutes(req.body?.paidMinutes, room.externalSchedule?.paidMinutes || room.countdownMinutes || 5);
+    room.externalSchedule = {
+      freeMinutes,
+      paidMinutes,
+      repeat: Boolean(req.body?.repeat),
+      phase: 'free',
+      phaseStartedAt: null,
+      phaseEndsAt: null
+    };
+    startExternalFreePhase(room);
+  } else {
+    room.externalSchedule = null;
+    room.mode = 'free';
+    room.paidStartedAt = null;
+    room.paidEndsAt = null;
+    room.purchaseCount = 0;
+  }
+  room.updatedAt = new Date().toISOString();
+
+  io.to(roomNameFor(req.user.id)).emit('room:state', serializeRoom(room));
+  emitBroadcasters();
+  res.json({ broadcaster: publicBroadcaster(req.user), room: serializeRoom(room) });
+});
+
 app.get('/api/admin/users', requireAdminToken, (req, res) => {
   res.json({ users: readUsers().map(publicUser) });
 });
@@ -675,6 +826,27 @@ app.post('/api/payments/verify-session', requireAuth, async (req, res, next) => 
     const freshUser = findUserById(req.user.id);
     res.json({
       user: publicUser(freshUser)
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/room/external-enter', requireAuth, (req, res, next) => {
+  try {
+    const broadcaster = findBroadcasterById(req.body?.broadcasterId);
+    if (!broadcaster) return res.status(404).json({ error: 'Vysielajuci neexistuje.' });
+
+    const room = getRoomState(broadcaster.id);
+    if (!room.externalStream?.embedUrl) {
+      return res.status(400).json({ error: 'Vysielajuci nema nastaveny externy stream.' });
+    }
+
+    const chargedUser = chargeCreditForRoom(req.user.id, broadcaster.id);
+    res.json({
+      broadcaster: publicBroadcaster(broadcaster),
+      user: publicUser(chargedUser),
+      paid: hasPaidAccess(chargedUser, broadcaster.id)
     });
   } catch (error) {
     next(error);
@@ -804,6 +976,8 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+setInterval(advanceExternalSchedules, 1000);
 
 app.use((error, req, res, next) => {
   const statusCode = error.statusCode || 500;

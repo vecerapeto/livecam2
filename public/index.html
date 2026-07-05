@@ -114,6 +114,57 @@
         background: #07121d;
       }
 
+      .video-stage iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #07121d;
+      }
+
+      .video-stage.clean-stream iframe {
+        pointer-events: none;
+      }
+
+      .video-stage.clean-stream .video-controls {
+        display: none;
+      }
+
+      .clean-stream-shield {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        background: transparent;
+        cursor: default;
+        pointer-events: none;
+      }
+
+      .clean-stream-mask {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 72px;
+        z-index: 2;
+        background: #07121d;
+        pointer-events: none;
+      }
+
+      .clean-stream-actions {
+        position: absolute;
+        right: .85rem;
+        bottom: .85rem;
+        z-index: 5;
+        display: flex;
+        gap: .5rem;
+        pointer-events: auto;
+      }
+
+      .clean-stream-actions .btn {
+        min-height: 38px;
+        border-radius: 8px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, .22);
+      }
+
       .video-empty {
         position: absolute;
         inset: 0;
@@ -328,6 +379,9 @@
                             <button class="btn btn-outline-primary btn-lg" id="joinBtn">
                                 <i class="bi bi-box-arrow-in-right me-1"></i> <span id="joinBtnText">Vstupit do miestnosti</span>
                             </button>
+                            <button class="btn btn-outline-secondary btn-lg d-none" id="externalStreamBtn">
+                                <i class="bi bi-link-45deg me-1"></i> Pridat externy stream
+                            </button>
                             <button class="btn btn-outline-danger btn-lg d-none" id="paidModeBtn">
                                 <i class="bi bi-lock-fill me-1"></i> Prepnut na platenu miestnost
                             </button>
@@ -348,6 +402,38 @@
                                 <div class="col-12">
                                     <button class="btn btn-danger w-100" id="startCountdownBtn">
                                         <i class="bi bi-play-fill me-1"></i> Spustit odpocet
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="pay-box p-3 mt-3 d-none" id="externalStreamSetup">
+                            <div class="row g-3 align-items-end">
+                                <div class="col-lg-8">
+                                    <label class="form-label" for="externalStreamUrl">Odkaz na YouTube alebo Bunny Stream</label>
+                                    <input class="form-control" id="externalStreamUrl" type="url" placeholder="https://player.mediadelivery.net/play/696445/8dd71ad0-0f88-468f-aa50-69fd5cabe475">
+                                    <div class="row g-2 mt-3">
+                                        <div class="col-sm-12">
+                                            <label class="form-label" for="externalFreeMinutes">Prehravanie zdarma</label>
+                                            <input class="form-control" id="externalFreeMinutes" type="number" min="1" max="60" step="1" value="5">
+                                        </div>
+                                        <div class="col-sm-12">
+                                            <label class="form-label" for="externalPaidMinutes">Prehravanie za peniaze</label>
+                                            <input class="form-control" id="externalPaidMinutes" type="number" min="1" max="60" step="1" value="5">
+                                        </div>
+                                        <div class="col-sm-12">
+                                            <div class="form-check">
+                                                <input class="form-check-input" id="externalRepeat" type="checkbox">
+                                                <label class="form-check-label" for="externalRepeat">Opakuj stale</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-lg-4 d-grid gap-2">
+                                    <button class="btn btn-primary" id="saveExternalStreamBtn">
+                                        <i class="bi bi-play-circle me-1"></i> Prehravat stream
+                                    </button>
+                                    <button class="btn btn-outline-secondary" id="clearExternalStreamBtn">
+                                        <i class="bi bi-x-circle me-1"></i> Vypnut externy stream
                                     </button>
                                 </div>
                             </div>
@@ -479,6 +565,8 @@
         intentionalDisconnect: false,
         paid: false,
         entryInProgress: false,
+        externalStreamActive: false,
+        externalPlayback: null,
         promptedPaidRoomKey: null,
         autoJoinRoomId: null,
         expandedView: null
@@ -497,6 +585,14 @@
         payBtn: document.querySelector("#payBtn"),
         joinBtn: document.querySelector("#joinBtn"),
         joinBtnText: document.querySelector("#joinBtnText"),
+        externalStreamBtn: document.querySelector("#externalStreamBtn"),
+        externalStreamSetup: document.querySelector("#externalStreamSetup"),
+        externalStreamUrl: document.querySelector("#externalStreamUrl"),
+        externalFreeMinutes: document.querySelector("#externalFreeMinutes"),
+        externalPaidMinutes: document.querySelector("#externalPaidMinutes"),
+        externalRepeat: document.querySelector("#externalRepeat"),
+        saveExternalStreamBtn: document.querySelector("#saveExternalStreamBtn"),
+        clearExternalStreamBtn: document.querySelector("#clearExternalStreamBtn"),
         paidModeBtn: document.querySelector("#paidModeBtn"),
         freeModeBtn: document.querySelector("#freeModeBtn"),
         countdownSetup: document.querySelector("#countdownSetup"),
@@ -544,6 +640,10 @@
         return state.selectedBroadcaster ?.room || null;
     }
 
+    function hasExternalStream(room = selectedRoom()) {
+        return Boolean(room ?.externalStream ?.embedUrl);
+    }
+
     function hasRoomAccess() {
         const room = selectedRoom();
         if (!room) return false;
@@ -569,11 +669,21 @@
 
     function defaultPricingOptions() {
         return [
+            { minutes: 3, priceCents: 300 },
+            { minutes: 4, priceCents: 400 },
             { minutes: 5, priceCents: 500 },
-            { minutes: 15, priceCents: 1000 },
-            { minutes: 30, priceCents: 2000 },
-            { minutes: 45, priceCents: 3000 },
-            { minutes: 60, priceCents: 4000 }
+            { minutes: 6, priceCents: 600 },
+            { minutes: 7, priceCents: 700 }
+        ];
+    }
+
+    function paidPresetPricingOptions() {
+        return [
+            { minutes: 3, priceCents: 300 },
+            { minutes: 4, priceCents: 400 },
+            { minutes: 5, priceCents: 500 },
+            { minutes: 6, priceCents: 600 },
+            { minutes: 7, priceCents: 700 }
         ];
     }
 
@@ -697,8 +807,9 @@
         maybeEnterSelectedRoom();
     }
 
-    function updateSelectedBroadcaster(nextBroadcaster) {
+    function updateSelectedBroadcaster(nextBroadcaster, options = {}) {
         if (!nextBroadcaster) return;
+        const shouldAutoEnter = options.autoEnter !== false;
         state.selectedBroadcaster = nextBroadcaster;
         if (nextBroadcaster.room.mode === "paid" && !hasRoomAccess()) {
             disconnectRoom();
@@ -706,11 +817,14 @@
         }
         if (isOwnRoom() && !nextBroadcaster.room.paidStartedAt) renderPricingOptions(nextBroadcaster.room.pricingOptions);
         renderAll();
-        maybeEnterSelectedRoom();
+        if (shouldAutoEnter) maybeEnterSelectedRoom();
     }
 
     function showWaitingPreview() {
         const image = state.selectedBroadcaster ?.previewImage || fallbackPreview;
+        const streamLabel = hasExternalStream() ? "Externy stream je pripraveny na vstup." : state.selectedBroadcaster?.online ? "Kamera je pripravena na vstup." : "Vysielajuci je offline.";
+        els.videoStage.classList.remove("clean-stream");
+        document.querySelectorAll("#videoStage .clean-stream-shield, #videoStage .clean-stream-mask, #videoStage .clean-stream-actions").forEach((element) => element.remove());
         els.videoEmpty.classList.remove("preview-locked");
         els.videoEmpty.style.backgroundImage = `linear-gradient(180deg, rgba(7, 18, 29, .28), rgba(7, 18, 29, .74)), url("${image}")`;
         els.videoEmpty.classList.remove("d-none");
@@ -718,7 +832,7 @@
           <div>
             <i class="bi bi-camera-video fs-1 d-block mb-2"></i>
             <strong>${state.selectedBroadcaster ? escapeHtml(state.selectedBroadcaster.nickname) : "Vyber kameru"}</strong>
-            <div class="mt-2">${state.selectedBroadcaster?.online ? "Kamera je pripravena na vstup." : "Vysielajuci je offline."}</div>
+            <div class="mt-2">${streamLabel}</div>
           </div>
         `;
     }
@@ -726,6 +840,10 @@
     function showLockedPreview() {
         const room = selectedRoom();
         const image = state.selectedBroadcaster ?.previewImage || fallbackPreview;
+        state.externalStreamActive = false;
+        state.externalPlayback = null;
+        els.videoStage.classList.remove("clean-stream");
+        document.querySelectorAll("#videoStage iframe, #videoStage .clean-stream-shield, #videoStage .clean-stream-mask, #videoStage .clean-stream-actions").forEach((element) => element.remove());
         els.videoEmpty.classList.add("preview-locked");
         els.videoEmpty.style.backgroundImage = `linear-gradient(180deg, rgba(7, 18, 29, .18), rgba(7, 18, 29, .78)), url("${image}")`;
         els.videoEmpty.classList.remove("d-none");
@@ -750,9 +868,53 @@
         }
         state.localTracks.forEach((track) => track.stop());
         state.localTracks = [];
-        document.querySelectorAll("#videoStage video, body audio").forEach((element) => element.remove());
+        state.externalStreamActive = false;
+        state.externalPlayback = null;
+        els.videoStage.classList.remove("clean-stream");
+        document.querySelectorAll("#videoStage video, #videoStage iframe, #videoStage .clean-stream-shield, #videoStage .clean-stream-mask, #videoStage .clean-stream-actions, body audio").forEach((element) => element.remove());
         els.chatInput.disabled = true;
         els.chatSendBtn.disabled = true;
+    }
+
+    function resetExternalStreamPlayer() {
+        state.externalStreamActive = false;
+        state.externalPlayback = null;
+        state.entryInProgress = false;
+        els.videoStage.classList.remove("clean-stream");
+        document.querySelectorAll("#videoStage iframe, #videoStage .clean-stream-shield, #videoStage .clean-stream-mask, #videoStage .clean-stream-actions").forEach((element) => element.remove());
+    }
+
+    function externalStreamStartSeconds(room = selectedRoom()) {
+        if (!room ?.externalSchedule) return 0;
+        const freeSeconds = Number(room.externalSchedule.freeMinutes || 0) * 60;
+        if (room.mode === "paid") {
+            const paidElapsed = room.paidStartedAt ? Math.max(0, Math.floor((Date.now() - new Date(room.paidStartedAt).getTime()) / 1000)) : 0;
+            return Math.max(0, Math.floor(freeSeconds + paidElapsed));
+        }
+        const phaseStartedAt = room.externalSchedule.phaseStartedAt;
+        if (!phaseStartedAt) return 0;
+        return Math.max(0, Math.floor((Date.now() - new Date(phaseStartedAt).getTime()) / 1000));
+    }
+
+    function currentExternalPlaybackSeconds() {
+        if (!state.externalPlayback) return externalStreamStartSeconds();
+        const elapsed = Math.max(0, Math.floor((Date.now() - state.externalPlayback.startedAt) / 1000));
+        return Math.max(0, state.externalPlayback.startSeconds + elapsed);
+    }
+
+    function externalStreamUrlAt(url, startSeconds, muted) {
+        const nextUrl = new URL(url);
+        const seconds = Math.max(0, Math.floor(Number(startSeconds || 0)));
+        nextUrl.searchParams.set("autoplay", "true");
+        if (muted !== null) nextUrl.searchParams.set("muted", muted ? "true" : "false");
+        if (seconds > 0) {
+            nextUrl.searchParams.set("start", String(seconds));
+            nextUrl.searchParams.set("t", String(seconds));
+        } else {
+            nextUrl.searchParams.delete("start");
+            nextUrl.searchParams.delete("t");
+        }
+        return nextUrl.href;
     }
 
     function renderAll() {
@@ -774,14 +936,24 @@
 
         els.cameraToggle.classList.toggle("d-none", !isOwnRoom());
         els.micToggle.classList.toggle("d-none", !isOwnRoom());
+        els.externalStreamBtn.classList.toggle("d-none", !isOwnRoom());
         els.paidModeBtn.classList.toggle("d-none", !isOwnRoom() || room ?.mode === "paid");
         els.freeModeBtn.classList.toggle("d-none", !isOwnRoom() || room ?.mode === "free");
         els.countdownSetup.classList.toggle("d-none", !(isOwnRoom() && room ?.mode === "paid" && !room ?.paidStartedAt));
+        els.externalStreamBtn.innerHTML = hasExternalStream(room) ?
+            '<i class="bi bi-link-45deg me-1"></i> Upravit externy stream' :
+            '<i class="bi bi-link-45deg me-1"></i> Pridat externy stream';
+        if (isOwnRoom() && els.externalStreamSetup.classList.contains("d-none")) {
+            els.externalStreamUrl.value = room ?.externalStream ?.url || "";
+            els.externalFreeMinutes.value = room ?.externalSchedule ?.freeMinutes || 5;
+            els.externalPaidMinutes.value = room ?.externalSchedule ?.paidMinutes || Number(els.countdownMinutes.value || 5);
+            els.externalRepeat.checked = Boolean(room ?.externalSchedule ?.repeat);
+        }
         els.payBtn.classList.toggle("d-none", !loggedIn || isOwnRoom());
         els.payBtn.disabled = !loggedIn;
         const canAttemptJoin = room ?.mode === "free" || hasRoomAccess() || Boolean(room ?.canBuyAccess);
-        els.joinBtn.disabled = !loggedIn || !state.selectedBroadcaster || (!state.selectedBroadcaster.online && !isOwnRoom()) || !canAttemptJoin;
-        els.joinBtnText.textContent = isOwnRoom() ? "Spustit vysielanie" : room ?.mode === "paid" && !hasRoomAccess() ? "Odsuhlasit a vstupit" : "Vstupit do miestnosti";
+        els.joinBtn.disabled = !loggedIn || !state.selectedBroadcaster || (!state.selectedBroadcaster.online && !isOwnRoom() && !hasExternalStream(room)) || !canAttemptJoin;
+        els.joinBtnText.textContent = isOwnRoom() ? (hasExternalStream(room) ? "Otvorit stream" : "Spustit vysielanie") : room ?.mode === "paid" && !hasRoomAccess() ? "Odsuhlasit a vstupit" : "Vstupit do miestnosti";
         els.paidBadge.classList.toggle("d-none", !hasRoomAccess() || room ?.mode !== "paid");
         els.payBox.classList.toggle("d-none", room ?.mode !== "paid" || isOwnRoom() || isAdmin());
 
@@ -802,7 +974,7 @@
             "Vyber online kameru." :
             room ?.mode === "paid" ?
             (!room.paidStartedAt ? "Platena miestnost je pripravena. Vysielajuci este nespustil odpocet." : room.canBuyAccess ? `Platena miestnost. Aktualna cena ${formatPrice(room.priceCents)}.` : "Vstup uz nie je mozny. Caka sa na bezplatny rezim.") + viewerText :
-            `Bezplatna miestnost. Divaci mozu vstupit bez platby.${viewerText}`;
+            `${hasExternalStream(room) ? "Bezplatny externy stream." : "Bezplatna miestnost."} Divaci mozu vstupit bez platby.${viewerText}`;
 
         renderBroadcasters();
         renderCountdown();
@@ -909,6 +1081,8 @@
         element.dataset.participant = participant.identity;
         if (track.kind === "video") {
             document.querySelectorAll("#videoStage video").forEach((oldVideo) => oldVideo.remove());
+            els.videoStage.classList.remove("clean-stream");
+            document.querySelectorAll("#videoStage .clean-stream-shield, #videoStage .clean-stream-mask, #videoStage .clean-stream-actions").forEach((oldElement) => oldElement.remove());
             els.videoStage.prepend(element);
             els.videoEmpty.classList.add("d-none");
         } else {
@@ -921,11 +1095,132 @@
         if (!document.querySelector("#videoStage video")) showWaitingPreview();
     }
 
+    function renderExternalStream() {
+        const stream = selectedRoom() ?.externalStream;
+        if (!stream ?.embedUrl) {
+            showWaitingPreview();
+            return;
+        }
+
+        document.querySelectorAll("#videoStage video, #videoStage iframe, #videoStage .clean-stream-shield, #videoStage .clean-stream-mask, #videoStage .clean-stream-actions").forEach((element) => element.remove());
+        const iframe = document.createElement("iframe");
+        const startSeconds = externalStreamStartSeconds();
+        iframe.src = externalStreamUrlAt(stream.embedUrl, startSeconds, stream.cleanPlayer ? true : null);
+        iframe.title = "";
+        iframe.allow = "autoplay; encrypted-media";
+        iframe.tabIndex = -1;
+        state.externalPlayback = {
+            startSeconds,
+            startedAt: Date.now()
+        };
+        if (stream.cleanPlayer) {
+            iframe.className = "clean-stream-frame";
+            iframe.setAttribute("aria-hidden", "true");
+            els.videoStage.classList.add("clean-stream");
+            const shield = document.createElement("div");
+            shield.className = "clean-stream-shield";
+            els.videoStage.prepend(shield);
+            const mask = document.createElement("div");
+            mask.className = "clean-stream-mask";
+            els.videoStage.appendChild(mask);
+            const actions = document.createElement("div");
+            actions.className = "clean-stream-actions";
+            actions.innerHTML = `
+              <button class="btn btn-light btn-sm" type="button" id="cleanSoundBtn">
+                <i class="bi bi-volume-up-fill me-1"></i> Zapnut zvuk
+              </button>
+              <button class="btn btn-light btn-sm" type="button" id="cleanFullscreenBtn" title="Cela obrazovka">
+                <i class="bi bi-arrows-fullscreen"></i>
+              </button>
+            `;
+            els.videoStage.appendChild(actions);
+            actions.querySelector("#cleanSoundBtn").addEventListener("click", (event) => {
+                event.stopPropagation();
+                enableCleanStreamSound();
+            });
+            actions.querySelector("#cleanFullscreenBtn").addEventListener("click", (event) => {
+                event.stopPropagation();
+                openCleanStreamFullscreen();
+            });
+        } else {
+            els.videoStage.classList.remove("clean-stream");
+        }
+        els.videoStage.prepend(iframe);
+        els.videoEmpty.classList.add("d-none");
+        state.externalStreamActive = true;
+    }
+
+    function enableCleanStreamSound() {
+        const iframe = document.querySelector("#videoStage iframe");
+        if (!iframe) return;
+        const startSeconds = currentExternalPlaybackSeconds();
+        iframe.src = externalStreamUrlAt(iframe.src, startSeconds, false);
+        state.externalPlayback = {
+            startSeconds,
+            startedAt: Date.now()
+        };
+        const button = document.querySelector("#cleanSoundBtn");
+        if (button) {
+            button.disabled = true;
+            button.innerHTML = '<i class="bi bi-volume-up-fill me-1"></i> Zvuk zapnuty';
+        }
+    }
+
+    function openCleanStreamFullscreen() {
+        if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+            return;
+        }
+        els.videoStage.requestFullscreen?.().catch(() => setInfo("Prehliadac nepovolil celu obrazovku.", "warning"));
+    }
+
+    async function connectExternalStream() {
+        if (!state.selectedBroadcaster || !hasExternalStream()) return false;
+        if (state.entryInProgress) return false;
+        if (state.externalStreamActive) {
+            setInfo("Externy stream uz prehravas.", "info");
+            return true;
+        }
+
+        state.entryInProgress = true;
+        try {
+            const data = await api("/api/room/external-enter", {
+                method: "POST",
+                body: JSON.stringify({ broadcasterId: state.selectedBroadcaster.id })
+            });
+            state.user = data.user || state.user;
+            state.paid = Boolean(data.paid);
+            state.externalStreamActive = true;
+            updateSelectedBroadcaster(data.broadcaster);
+            renderExternalStream();
+            connectChat();
+            setInfo("Externy stream sa prehrava.", "success");
+            return true;
+        } catch (error) {
+            if (/Nemas dost kreditu/i.test(error.message)) {
+                const room = selectedRoom();
+                const neededCents = Math.max(room ?.priceCents || 100, 100);
+                els.topupAmount.value = Math.max(Number(els.topupAmount.value || 0), Math.ceil(neededCents / 100));
+                setInfo("Na vstup nemas dost kreditu. Presmerujem ta na dobitie kreditu.", "warning");
+                await startCheckout();
+                return false;
+            }
+            throw error;
+        } finally {
+            state.entryInProgress = false;
+        }
+    }
+
     async function connectRoom() {
         if (!state.selectedBroadcaster) {
             setInfo("Najprv vyber kameru.", "warning");
             return;
         }
+        if (hasExternalStream()) {
+            await connectExternalStream();
+            return;
+        }
+        if (isOwnRoom() && state.externalStreamActive) resetExternalStreamPlayer();
         if (state.entryInProgress) return;
         if (state.room) {
             setInfo(isOwnRoom() ? "Vysielanie uz bezi." : "Uz si pripojeny.", "info");
@@ -994,7 +1289,7 @@
 
     async function maybeEnterSelectedRoom() {
         const room = selectedRoom();
-        if (!state.user || !state.selectedBroadcaster || state.room || state.entryInProgress) return;
+        if (!state.user || !state.selectedBroadcaster || state.room || state.externalStreamActive || state.entryInProgress) return;
         if (isOwnRoom()) {
             await connectRoom();
             return;
@@ -1064,6 +1359,7 @@
     }
 
     async function setRoomMode(mode) {
+        if (mode === "paid") renderPricingOptions(paidPresetPricingOptions());
         const data = await api("/api/room/mode", {
             method: "POST",
             body: JSON.stringify({
@@ -1074,6 +1370,57 @@
         });
         updateSelectedBroadcaster({ ...state.selectedBroadcaster, room: data.room, online: true });
         setInfo(mode === "paid" ? "Miestnost je platena. Nastav cas a spusti odpocet." : "Miestnost je opat bezplatna.", "success");
+    }
+
+    async function saveExternalStream() {
+        const streamUrl = els.externalStreamUrl.value.trim();
+        if (!streamUrl) {
+            setInfo("Zadaj odkaz na YouTube alebo Bunny Stream.", "warning");
+            return;
+        }
+
+        const data = await api("/api/room/external-stream", {
+            method: "POST",
+            body: JSON.stringify({
+                streamUrl,
+                freeMinutes: Number(els.externalFreeMinutes.value || 5),
+                paidMinutes: Number(els.externalPaidMinutes.value || els.countdownMinutes.value || 5),
+                repeat: els.externalRepeat.checked
+            })
+        });
+        updateSelectedBroadcaster(data.broadcaster);
+        renderExternalStream();
+        els.externalStreamSetup.classList.add("d-none");
+        setInfo("Externy stream je nastaveny. V bezplatnej miestnosti ho divaci po vstupe pozeraju zdarma.", "success");
+    }
+
+    async function clearExternalStream() {
+        const data = await api("/api/room/external-stream", {
+            method: "POST",
+            body: JSON.stringify({ streamUrl: "" })
+        });
+        resetExternalStreamPlayer();
+        state.room = null;
+        state.intentionalDisconnect = false;
+        if (state.socket) {
+            state.socket.disconnect();
+            state.socket = null;
+        }
+        els.chatInput.disabled = true;
+        els.chatSendBtn.disabled = true;
+        updateSelectedBroadcaster(data.broadcaster, { autoEnter: false });
+        showWaitingPreview();
+        els.externalStreamSetup.classList.add("d-none");
+        renderAll();
+        setInfo("Externy stream je vypnuty.", "success");
+    }
+
+    function handleJoinClick() {
+        if (isOwnRoom()) {
+            connectRoom().catch((error) => setInfo(error.message, "warning"));
+            return;
+        }
+        maybeEnterSelectedRoom().catch((error) => setInfo(error.message, "warning"));
     }
 
     async function startCountdown() {
@@ -1138,10 +1485,27 @@
     els.savePreviewBtn.addEventListener("click", savePreview);
     els.payBtn.addEventListener("click", startCheckout);
     els.topupBtn.addEventListener("click", startCheckout);
+    els.externalStreamBtn.addEventListener("click", () => {
+        els.externalStreamSetup.classList.toggle("d-none");
+        const room = selectedRoom();
+        els.externalStreamUrl.value = room ?.externalStream ?.url || els.externalStreamUrl.value;
+        els.externalFreeMinutes.value = room ?.externalSchedule ?.freeMinutes || els.externalFreeMinutes.value || 5;
+        els.externalPaidMinutes.value = room ?.externalSchedule ?.paidMinutes || els.externalPaidMinutes.value || Number(els.countdownMinutes.value || 5);
+        els.externalRepeat.checked = Boolean(room ?.externalSchedule ?.repeat);
+        if (!els.externalStreamSetup.classList.contains("d-none")) els.externalStreamUrl.focus();
+    });
+    els.saveExternalStreamBtn.addEventListener("click", () => saveExternalStream().catch((error) => setInfo(error.message, "warning")));
+    els.clearExternalStreamBtn.addEventListener("click", () => clearExternalStream().catch((error) => setInfo(error.message, "warning")));
     els.paidModeBtn.addEventListener("click", () => setRoomMode("paid").catch((error) => setInfo(error.message, "warning")));
     els.freeModeBtn.addEventListener("click", () => setRoomMode("free").catch((error) => setInfo(error.message, "warning")));
     els.startCountdownBtn.addEventListener("click", () => startCountdown().catch((error) => setInfo(error.message, "warning")));
-    els.joinBtn.addEventListener("click", () => maybeEnterSelectedRoom().catch((error) => setInfo(error.message, "warning")));
+    els.joinBtn.addEventListener("click", handleJoinClick);
+    els.videoStage.addEventListener("click", (event) => {
+        const soundButton = event.target.closest("#cleanSoundBtn");
+        const fullscreenButton = event.target.closest("#cleanFullscreenBtn");
+        if (soundButton) enableCleanStreamSound();
+        if (fullscreenButton) openCleanStreamFullscreen();
+    });
     els.videoExpandBtn.addEventListener("click", () => setExpandedView("video"));
     els.chatExpandBtn.addEventListener("click", () => setExpandedView("chat"));
     document.querySelector("#chatForm").addEventListener("submit", (event) => {
